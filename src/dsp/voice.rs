@@ -10,6 +10,7 @@ use crate::dsp::env::{Adsr, AdsrParams};
 use crate::dsp::filter::{Biquad, FilterType};
 use crate::dsp::noise::Noise;
 use crate::dsp::osc::{Osc, Waveform};
+use crate::dsp::pitch::cents_to_ratio;
 
 /// A full snapshot of the voice's control parameters.
 #[derive(Clone, Copy, Debug)]
@@ -100,74 +101,13 @@ impl Voice {
         // Detune the played note by the configured cents.
         let freq = self.note_hz * cents_to_ratio(p.detune_cents);
 
-        let osc = self.osc.next(freq, p.waveform) * p.osc_level;
-        let noise = self.noise.next() * p.noise_level;
+        let osc = self.osc.tick(freq, p.waveform) * p.osc_level;
+        let noise = self.noise.tick() * p.noise_level;
         let mixed = osc + noise;
 
         let filtered = self.filter.process(mixed);
-        let gain = self.env.next(&p.adsr);
+        let gain = self.env.tick(&p.adsr);
 
         filtered * gain * p.master
-    }
-}
-
-/// Converts a detune amount in cents to a frequency multiplier.
-fn cents_to_ratio(cents: f32) -> f32 {
-    if cents == 0.0 {
-        1.0
-    } else {
-        2.0f32.powf(cents / 1200.0)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SR: f32 = 48_000.0;
-
-    #[test]
-    fn silent_until_note_on() {
-        let mut v = Voice::new(SR);
-        v.set_params(&VoiceParams::default());
-        assert!(!v.is_active());
-        for _ in 0..100 {
-            assert_eq!(v.process(), 0.0);
-        }
-    }
-
-    #[test]
-    fn produces_sound_after_note_on() {
-        let mut v = Voice::new(SR);
-        v.set_params(&VoiceParams::default());
-        v.note_on(440.0);
-        assert!(v.is_active());
-        let mut peak = 0.0f32;
-        for _ in 0..(SR as usize / 10) {
-            peak = peak.max(v.process().abs());
-        }
-        assert!(peak > 0.1, "voice too quiet: {peak}");
-    }
-
-    #[test]
-    fn output_bounded() {
-        let mut v = Voice::new(SR);
-        let params = VoiceParams {
-            noise_level: 0.5,
-            resonance: 20.0,
-            ..VoiceParams::default()
-        };
-        v.set_params(&params);
-        v.note_on(220.0);
-        for _ in 0..SR as usize {
-            let s = v.process();
-            assert!(s.is_finite() && s.abs() < 4.0, "unbounded sample: {s}");
-        }
-    }
-
-    #[test]
-    fn cents_ratio_is_an_octave_at_1200() {
-        assert!((cents_to_ratio(1200.0) - 2.0).abs() < 1e-4);
-        assert!((cents_to_ratio(0.0) - 1.0).abs() < 1e-9);
     }
 }

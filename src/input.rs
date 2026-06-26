@@ -8,16 +8,12 @@
 
 use crate::dsp::filter::FilterType;
 use crate::dsp::osc::Waveform;
+use crate::dsp::pitch::midi_to_hz;
 use crate::params::{ENV_PRESETS, SharedParams};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
 use std::io::Write;
 use std::sync::Arc;
-
-/// Reference pitch: MIDI note 69 (A4) = 440 Hz.
-fn midi_to_hz(note: u8) -> f32 {
-    440.0 * 2.0f32.powf((note as f32 - 69.0) / 12.0)
-}
 
 /// Maps a keyboard character to a MIDI note number, laying out a chromatic
 /// "virtual piano" along the bottom letter row (C4 up to E5).

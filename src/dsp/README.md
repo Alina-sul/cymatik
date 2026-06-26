@@ -1,0 +1,48 @@
+# `dsp/` — hand-written DSP primitives
+
+Every signal-processing primitive in sound-vis is written by hand here. No crate
+that hides synthesis (e.g. `fundsp`, `rodio`) is used — the point of the project
+is to understand sound by building it. These modules are **pure**: parameterized
+only by sample rate, free of allocation and locks, and safe to drive directly
+from the real-time audio callback.
+
+## Modules
+
+| File | What it is | Key types |
+| --- | --- | --- |
+| `osc.rs` | Phase-accumulator oscillator, four naive (non-band-limited) waveforms. | `Osc`, `Waveform` (sine/triangle/saw/square) |
+| `noise.rs` | White noise from an xorshift32 PRNG (no `rand`). | `Noise` |
+| `env.rs` | Gated ADSR amplitude envelope, linear segments, live-adjustable times. | `Adsr`, `AdsrParams` |
+| `filter.rs` | RBJ-cookbook biquad (low/high/band-pass), Direct Form II Transposed, cutoff + resonance. | `Biquad`, `FilterType` |
+| `voice.rs` | One monophonic voice: `osc + noise → filter → ADSR amp`, with detune. | `Voice`, `VoiceParams` |
+| `pitch.rs` | Pitch conversions shared with the input layer. | `midi_to_hz`, `cents_to_ratio` |
+
+## Signal flow (one voice)
+
+```
+osc ──┐
+      ├─► mix ─► filter ─► × ADSR ─► × master ─► out
+noise ┘
+```
+
+Control parameters arrive as a plain `VoiceParams` snapshot via
+`Voice::set_params` (called once per audio block, where the filter coefficients
+are refreshed); `Voice::process` then runs per sample.
+
+## Real-time rules (enforced here)
+
+- No allocation, no locks, no I/O, no `panic!`/`unwrap` that can fire.
+- Coefficient recomputation (the only "expensive" work) happens per block, not
+  per sample.
+
+## Tests
+
+These primitives are covered by the crate's integration tests under the
+top-level [`tests/`](../../tests) directory — one file per primitive
+(`osc.rs`, `noise.rs`, `env.rs`, `filter.rs`, `voice.rs`, `pitch.rs`). Run them
+with `cargo test`.
+
+## Roadmap (later phases)
+
+`lfo` (modulation routing), `fx` (waveshaper drive + delay), and band-limiting
+(PolyBLEP) for the saw/square waveforms.

@@ -14,12 +14,26 @@ heavy emphasis on display, live measurement, generative 3D, and an editable colo
 | Task | Command |
 | --- | --- |
 | Build | `cargo build --release` |
-| Run (plays N seconds, default 3) | `cargo run --release -- [seconds]` |
-| Lint | `cargo clippy --release` |
+| Run (interactive keyboard synth) | `cargo run --release` |
+| Lint (as CI) | `cargo clippy --all-targets -- -D warnings` |
 | Format | `cargo fmt` |
-| Test (DSP units) | `cargo test` |
+| Test | `cargo test` |
 
-Requires the Rust toolchain (`~/.cargo/env`, sourced from `~/.zshenv`).
+Requires the Rust toolchain (`~/.cargo/env`, sourced from `~/.zshenv`). CI (`.github/
+workflows/ci.yml`) runs fmt + clippy + test on every push to `main` and every PR.
+
+## Layout
+
+Library + thin binary. `src/lib.rs` exposes the crate (`run()` wires audio + input); `src/
+main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbing (`audio/`,
+`input`) all live in the library so the integration tests under `tests/` can exercise the DSP.
+
+- `src/dsp/` — hand-written primitives (`osc`, `noise`, `env`, `filter`, `voice`, `pitch`);
+  see `src/dsp/README.md`.
+- `src/audio/` — cpal device setup (`mod.rs`) + the real-time render callback (`stream.rs`).
+- `src/params.rs` — lock-free atomics transporting params to the audio thread.
+- `src/input.rs` — terminal keyboard (becomes `gui/keyboard.rs` in Phase 2).
+- `tests/` — one integration-test file per DSP primitive.
 
 ## Hard constraints (non-negotiable)
 
