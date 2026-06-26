@@ -51,5 +51,8 @@ moving on.
 
 ## Status
 
-- **Phase 0 (skeleton) — in progress.** cpal output open; single clean A440 sine plays then
-  exits. Next: Phase 1 primitives (`osc`/`env`/`filter`/`noise` → `voice`, keyboard play).
+- **Phase 0 (skeleton) — done.** cpal output open; clean A440 sine. Merged in PR #1.
+- **Phase 1 (primitives) — in progress.** Hand-written `dsp/` (`osc` 4 waveforms, `noise`
+  xorshift, `env` ADSR, `filter` RBJ biquad LP/HP/BP, `voice`), lock-free `params` atomics,
+  terminal `input` (virtual piano + live controls). Audio thread renders the voice. 18 unit
+  tests, clippy clean. Next: Phase 2 GUI (`eframe`/`egui`, sliders, `triple_buffer`).
