@@ -1,0 +1,8 @@
+# Rust build artifacts
+/target
+
+# Local Claude working notes (plan/memory) — not part of the source
+/.claude
+
+# macOS
+.DS_Store
