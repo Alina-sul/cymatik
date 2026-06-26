@@ -10,6 +10,7 @@ from the real-time audio callback.
 
 | File | What it is | Key types |
 | --- | --- | --- |
+| `config.rs` | **Base sound configuration** — central tweakable defaults + parameter ranges. Start here to reshape the default voice. | `DEFAULT_*`, `*_MIN`/`*_MAX` consts |
 | `osc.rs` | Phase-accumulator oscillator, four naive (non-band-limited) waveforms. | `Osc`, `Waveform` (sine/triangle/saw/square) |
 | `noise.rs` | White noise from an xorshift32 PRNG (no `rand`). | `Noise` |
 | `env.rs` | Gated ADSR amplitude envelope, linear segments, live-adjustable times. | `Adsr`, `AdsrParams` |

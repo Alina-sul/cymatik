@@ -1,16 +1,11 @@
 //! Builds the cpal output stream and renders the voice in the audio callback.
 
+use crate::dsp::config;
 use crate::dsp::voice::Voice;
 use crate::params::SharedParams;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use std::sync::Arc;
-
-/// How long each key press sounds before the envelope is released. A fixed gate
-/// lets the full ADSR shape play out per note while there is no real note-off
-/// from the terminal (the GUI keyboard in Phase 2 replaces this with key
-/// up/down).
-const GATE_SECS: f32 = 0.7;
 
 /// Builds the output stream for sample type `T` and starts playback. Returns the
 /// running stream, which the caller must keep alive.
@@ -24,7 +19,7 @@ where
 {
     let sample_rate = config.sample_rate as f32;
     let channels = config.channels as usize;
-    let gate_frames = (GATE_SECS * sample_rate) as u64;
+    let gate_frames = (config::NOTE_GATE_SECS * sample_rate) as u64;
 
     let mut voice = Voice::new(sample_rate);
     // Audio-thread-local note-gate state.

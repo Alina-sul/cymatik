@@ -6,10 +6,12 @@
 //! heard. This module becomes `gui/keyboard.rs` once the egui shell lands in
 //! Phase 2 (which also brings real note-hold via key up/down events).
 
+use crate::dsp::config;
+use crate::dsp::config::ENV_PRESETS;
 use crate::dsp::filter::FilterType;
 use crate::dsp::osc::Waveform;
 use crate::dsp::pitch::midi_to_hz;
-use crate::params::{ENV_PRESETS, SharedParams};
+use crate::params::SharedParams;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
 use std::io::Write;
@@ -58,9 +60,9 @@ impl InputState {
             wave_index: 0,
             filter_index: 0,
             preset_index: 0,
-            cutoff_hz: 12_000.0,
-            resonance: 0.707,
-            noise_level: 0.0,
+            cutoff_hz: config::DEFAULT_CUTOFF_HZ,
+            resonance: config::DEFAULT_RESONANCE,
+            noise_level: config::DEFAULT_NOISE_LEVEL,
         }
     }
 
@@ -154,27 +156,33 @@ fn handle_control(c: char, shared: &Arc<SharedParams>, state: &mut InputState) {
             shared.set_env_preset(state.preset_index);
         }
         '[' => {
-            state.cutoff_hz = (state.cutoff_hz * 0.8).clamp(20.0, 18_000.0);
+            state.cutoff_hz =
+                (state.cutoff_hz * 0.8).clamp(config::CUTOFF_MIN_HZ, config::CUTOFF_MAX_HZ);
             shared.set_cutoff(state.cutoff_hz);
         }
         ']' => {
-            state.cutoff_hz = (state.cutoff_hz * 1.25).clamp(20.0, 18_000.0);
+            state.cutoff_hz =
+                (state.cutoff_hz * 1.25).clamp(config::CUTOFF_MIN_HZ, config::CUTOFF_MAX_HZ);
             shared.set_cutoff(state.cutoff_hz);
         }
         '-' => {
-            state.resonance = (state.resonance * 0.8).clamp(0.1, 25.0);
+            state.resonance =
+                (state.resonance * 0.8).clamp(config::RESONANCE_MIN, config::RESONANCE_MAX);
             shared.set_resonance(state.resonance);
         }
         '=' => {
-            state.resonance = (state.resonance * 1.25).clamp(0.1, 25.0);
+            state.resonance =
+                (state.resonance * 1.25).clamp(config::RESONANCE_MIN, config::RESONANCE_MAX);
             shared.set_resonance(state.resonance);
         }
         '9' => {
-            state.noise_level = (state.noise_level - 0.1).clamp(0.0, 1.0);
+            state.noise_level =
+                (state.noise_level - 0.1).clamp(config::NOISE_LEVEL_MIN, config::NOISE_LEVEL_MAX);
             shared.set_noise_level(state.noise_level);
         }
         '0' => {
-            state.noise_level = (state.noise_level + 0.1).clamp(0.0, 1.0);
+            state.noise_level =
+                (state.noise_level + 0.1).clamp(config::NOISE_LEVEL_MIN, config::NOISE_LEVEL_MAX);
             shared.set_noise_level(state.noise_level);
         }
         _ => return, // unmapped key: nothing to redraw

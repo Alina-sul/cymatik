@@ -4,6 +4,8 @@
 //! can change while a note plays. Output is a gain in `[0, 1]`. The envelope is
 //! gated: `note_on` starts the attack, `note_off` starts the release.
 
+use crate::dsp::config;
+
 /// Attack / decay / sustain / release settings.
 ///
 /// Times are in seconds; `sustain` is a level in `[0, 1]`.
@@ -18,10 +20,10 @@ pub struct AdsrParams {
 impl Default for AdsrParams {
     fn default() -> Self {
         Self {
-            attack: 0.01,
-            decay: 0.1,
-            sustain: 0.7,
-            release: 0.3,
+            attack: config::DEFAULT_ATTACK_S,
+            decay: config::DEFAULT_DECAY_S,
+            sustain: config::DEFAULT_SUSTAIN,
+            release: config::DEFAULT_RELEASE_S,
         }
     }
 }

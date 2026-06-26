@@ -7,6 +7,7 @@
 //! See `README.md` in this directory for an overview of each primitive. Tests
 //! live under the crate's top-level `tests/` directory.
 
+pub mod config;
 pub mod env;
 pub mod filter;
 pub mod noise;

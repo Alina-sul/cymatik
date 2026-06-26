@@ -6,6 +6,7 @@
 //! `process` then runs per sample. Nothing here allocates or locks, so it is
 //! safe to call from the real-time audio callback.
 
+use crate::dsp::config;
 use crate::dsp::env::{Adsr, AdsrParams};
 use crate::dsp::filter::{Biquad, FilterType};
 use crate::dsp::noise::Noise;
@@ -31,14 +32,14 @@ impl Default for VoiceParams {
     fn default() -> Self {
         Self {
             waveform: Waveform::Sine,
-            osc_level: 0.8,
-            detune_cents: 0.0,
-            noise_level: 0.0,
+            osc_level: config::DEFAULT_OSC_LEVEL,
+            detune_cents: config::DEFAULT_DETUNE_CENTS,
+            noise_level: config::DEFAULT_NOISE_LEVEL,
             filter_type: FilterType::Low,
-            cutoff_hz: 12_000.0,
-            resonance: 0.707,
+            cutoff_hz: config::DEFAULT_CUTOFF_HZ,
+            resonance: config::DEFAULT_RESONANCE,
             adsr: AdsrParams::default(),
-            master: 0.8,
+            master: config::DEFAULT_MASTER,
         }
     }
 }

@@ -5,6 +5,8 @@
 //! and needs only two state words. Coefficients are recomputed when the filter
 //! parameters change (cheaply, once per audio block) rather than per sample.
 
+use crate::dsp::config;
+
 /// The available filter responses (low-pass, high-pass, band-pass).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum FilterType {
@@ -54,7 +56,11 @@ impl Biquad {
             z1: 0.0,
             z2: 0.0,
         };
-        f.set(FilterType::Low, 20_000.0, 0.707);
+        f.set(
+            FilterType::Low,
+            config::CUTOFF_MAX_HZ,
+            config::DEFAULT_RESONANCE,
+        );
         f
     }
 
@@ -67,9 +73,10 @@ impl Biquad {
     /// Recomputes coefficients for `kind` at `cutoff_hz` with quality `q`.
     /// `cutoff_hz` is clamped to a stable range and `q` to `[0.1, 25]`.
     pub fn set(&mut self, kind: FilterType, cutoff_hz: f32, q: f32) {
+        // Clamp to the musical floor and just under Nyquist (for stability).
         let nyquist = self.sample_rate * 0.5;
-        let cutoff = cutoff_hz.clamp(20.0, nyquist * 0.99);
-        let q = q.clamp(0.1, 25.0);
+        let cutoff = cutoff_hz.clamp(config::CUTOFF_MIN_HZ, nyquist * 0.99);
+        let q = q.clamp(config::RESONANCE_MIN, config::RESONANCE_MAX);
 
         let w0 = std::f32::consts::TAU * cutoff / self.sample_rate;
         let cos_w0 = w0.cos();
