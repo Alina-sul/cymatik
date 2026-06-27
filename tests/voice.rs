@@ -17,8 +17,12 @@ fn silent_until_note_on() {
 #[test]
 fn produces_sound_after_note_on() {
     let mut v = Voice::new(SR);
-    v.set_params(&VoiceParams::default());
-    v.note_on(440.0);
+    let params = VoiceParams {
+        freq_hz: 440.0,
+        ..VoiceParams::default()
+    };
+    v.set_params(&params);
+    v.note_on();
     assert!(v.is_active());
     let mut peak = 0.0f32;
     for _ in 0..(SR as usize / 10) {
@@ -31,12 +35,13 @@ fn produces_sound_after_note_on() {
 fn output_bounded() {
     let mut v = Voice::new(SR);
     let params = VoiceParams {
+        freq_hz: 220.0,
         noise_level: 0.5,
         resonance: 20.0,
         ..VoiceParams::default()
     };
     v.set_params(&params);
-    v.note_on(220.0);
+    v.note_on();
     for _ in 0..SR as usize {
         let s = v.process();
         assert!(s.is_finite() && s.abs() < 4.0, "unbounded sample: {s}");

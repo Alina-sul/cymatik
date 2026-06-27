@@ -1,0 +1,70 @@
+//! Dark / light theme tokens, minimalist with a single warm accent.
+
+use eframe::egui::{self, Color32, Visuals};
+
+/// The two design modes from the spec.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Theme {
+    Dark,
+    Light,
+}
+
+impl Theme {
+    /// Returns the other theme.
+    pub fn toggled(self) -> Self {
+        match self {
+            Theme::Dark => Theme::Light,
+            Theme::Light => Theme::Dark,
+        }
+    }
+
+    /// Label for the toggle button (shows the mode it switches *to*).
+    pub fn toggle_label(self) -> &'static str {
+        match self {
+            Theme::Dark => "☀ light",
+            Theme::Light => "🌙 dark",
+        }
+    }
+
+    /// The accent color — the one loud element; everything else stays quiet.
+    fn accent(self) -> Color32 {
+        match self {
+            Theme::Dark => Color32::from_rgb(0xFF, 0x8A, 0x5B), // warm amber
+            Theme::Light => Color32::from_rgb(0xC2, 0x41, 0x0C), // burnt orange
+        }
+    }
+
+    fn background(self) -> Color32 {
+        match self {
+            Theme::Dark => Color32::from_rgb(0x0A, 0x0A, 0x0C), // near-black
+            Theme::Light => Color32::from_rgb(0xFA, 0xFA, 0xF7), // paper
+        }
+    }
+
+    fn text(self) -> Color32 {
+        match self {
+            Theme::Dark => Color32::from_rgb(0xE6, 0xE6, 0xE6),
+            Theme::Light => Color32::from_rgb(0x1A, 0x1A, 0x1A), // dark ink
+        }
+    }
+}
+
+/// Applies the theme to the egui context for this frame.
+pub fn apply(ctx: &egui::Context, theme: Theme) {
+    let mut visuals = match theme {
+        Theme::Dark => Visuals::dark(),
+        Theme::Light => Visuals::light(),
+    };
+
+    let accent = theme.accent();
+    visuals.panel_fill = theme.background();
+    visuals.window_fill = theme.background();
+    visuals.override_text_color = Some(theme.text());
+    visuals.selection.bg_fill = accent;
+    visuals.hyperlink_color = accent;
+    // The accent shows on active/hovered widgets only — keep the rest calm.
+    visuals.widgets.hovered.bg_stroke.color = accent;
+    visuals.widgets.active.bg_stroke.color = accent;
+
+    ctx.set_visuals(visuals);
+}

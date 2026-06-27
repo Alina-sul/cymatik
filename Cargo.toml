@@ -5,4 +5,5 @@ edition = "2024"
 
 [dependencies]
 cpal = "0.18.1"
-crossterm = "0.29.0"
+eframe = "0.35.0"
+triple_buffer = "9.0.0"
