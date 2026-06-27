@@ -14,12 +14,26 @@ heavy emphasis on display, live measurement, generative 3D, and an editable colo
 | Task | Command |
 | --- | --- |
 | Build | `cargo build --release` |
-| Run (plays N seconds, default 3) | `cargo run --release -- [seconds]` |
-| Lint | `cargo clippy --release` |
+| Run (interactive keyboard synth) | `cargo run --release` |
+| Lint (as CI) | `cargo clippy --all-targets -- -D warnings` |
 | Format | `cargo fmt` |
-| Test (DSP units) | `cargo test` |
+| Test | `cargo test` |
 
-Requires the Rust toolchain (`~/.cargo/env`, sourced from `~/.zshenv`).
+Requires the Rust toolchain (`~/.cargo/env`, sourced from `~/.zshenv`). CI (`.github/
+workflows/ci.yml`) runs fmt + clippy + test on every push to `main` and every PR.
+
+## Layout
+
+Library + thin binary. `src/lib.rs` exposes the crate (`run()` wires audio + input); `src/
+main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbing (`audio/`,
+`input`) all live in the library so the integration tests under `tests/` can exercise the DSP.
+
+- `src/dsp/` — hand-written primitives (`osc`, `noise`, `env`, `filter`, `voice`, `pitch`);
+  see `src/dsp/README.md`.
+- `src/audio/` — cpal device setup (`mod.rs`) + the real-time render callback (`stream.rs`).
+- `src/params.rs` — lock-free atomics transporting params to the audio thread.
+- `src/input.rs` — terminal keyboard (becomes `gui/keyboard.rs` in Phase 2).
+- `tests/` — one integration-test file per DSP primitive.
 
 ## Hard constraints (non-negotiable)
 
@@ -51,5 +65,8 @@ moving on.
 
 ## Status
 
-- **Phase 0 (skeleton) — in progress.** cpal output open; single clean A440 sine plays then
-  exits. Next: Phase 1 primitives (`osc`/`env`/`filter`/`noise` → `voice`, keyboard play).
+- **Phase 0 (skeleton) — done.** cpal output open; clean A440 sine. Merged in PR #1.
+- **Phase 1 (primitives) — in progress.** Hand-written `dsp/` (`osc` 4 waveforms, `noise`
+  xorshift, `env` ADSR, `filter` RBJ biquad LP/HP/BP, `voice`), lock-free `params` atomics,
+  terminal `input` (virtual piano + live controls). Audio thread renders the voice. 18 unit
+  tests, clippy clean. Next: Phase 2 GUI (`eframe`/`egui`, sliders, `triple_buffer`).

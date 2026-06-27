@@ -1,0 +1,119 @@
+//! Base sound configuration — central, tweakable constants.
+//!
+//! This is the one place to reshape the default voice and the parameter ranges
+//! without hunting through the DSP. The `DEFAULT_*` values seed `VoiceParams`,
+//! `AdsrParams`, and `SharedParams`; the `*_MIN`/`*_MAX` values clamp user
+//! input. Everything is `pub` so it reads as `config::NAME` from anywhere.
+//!
+//! Play with these freely — they only affect defaults and limits, not the DSP
+//! algorithms themselves.
+
+use crate::dsp::env::AdsrParams;
+
+// --- Oscillator ---
+
+/// Default oscillator level (0–1).
+pub const DEFAULT_OSC_LEVEL: f32 = 0.8;
+
+/// Default detune applied to the oscillator (cents).
+pub const DEFAULT_DETUNE_CENTS: f32 = 0.0;
+
+// --- Noise ---
+
+/// Default white-noise level (0–1).
+pub const DEFAULT_NOISE_LEVEL: f32 = 0.0;
+
+/// White-noise level range.
+pub const NOISE_LEVEL_MIN: f32 = 0.0;
+pub const NOISE_LEVEL_MAX: f32 = 1.0;
+
+// --- Filter ---
+
+/// Default filter cutoff (Hz).
+pub const DEFAULT_CUTOFF_HZ: f32 = 12_000.0;
+
+/// Default filter resonance / Q.
+pub const DEFAULT_RESONANCE: f32 = 0.707;
+
+/// Musical cutoff range (Hz). The filter additionally clamps to just under
+/// Nyquist for stability, so this need not know the sample rate.
+pub const CUTOFF_MIN_HZ: f32 = 20.0;
+pub const CUTOFF_MAX_HZ: f32 = 18_000.0;
+
+/// Resonance / Q range.
+pub const RESONANCE_MIN: f32 = 0.1;
+pub const RESONANCE_MAX: f32 = 25.0;
+
+// --- Envelope (default ADSR) ---
+
+pub const DEFAULT_ATTACK_S: f32 = 0.01;
+pub const DEFAULT_DECAY_S: f32 = 0.1;
+pub const DEFAULT_SUSTAIN: f32 = 0.7;
+pub const DEFAULT_RELEASE_S: f32 = 0.3;
+
+// --- Master ---
+
+/// Default master output level (0–1).
+pub const DEFAULT_MASTER: f32 = 0.8;
+
+// --- Note gate ---
+
+/// How long each key press sounds before the envelope releases (seconds).
+/// Used while there is no real note-off from the terminal.
+pub const NOTE_GATE_SECS: f32 = 0.7;
+
+// --- Pitch ---
+
+/// Reference pitch: MIDI note [`A4_MIDI`] is tuned to [`A4_HZ`].
+pub const A4_HZ: f32 = 440.0;
+pub const A4_MIDI: u8 = 69;
+
+/// Cents in one octave (used for detune ↔ frequency-ratio conversion).
+pub const CENTS_PER_OCTAVE: f32 = 1200.0;
+
+/// Semitones in one octave.
+pub const SEMITONES_PER_OCTAVE: f32 = 12.0;
+
+// --- Envelope presets ---
+
+/// Named ADSR presets, cycled from the keyboard so different envelope *shapes*
+/// can be heard without a full set of sliders (those arrive with the GUI in
+/// Phase 2). Add or tweak entries freely.
+pub const ENV_PRESETS: [(&str, AdsrParams); 4] = [
+    (
+        "pluck",
+        AdsrParams {
+            attack: 0.002,
+            decay: 0.12,
+            sustain: 0.0,
+            release: 0.12,
+        },
+    ),
+    (
+        "pad",
+        AdsrParams {
+            attack: 0.2,
+            decay: 0.1,
+            sustain: 0.8,
+            release: 0.5,
+        },
+    ),
+    (
+        "stab",
+        AdsrParams {
+            attack: 0.005,
+            decay: 0.05,
+            sustain: 0.4,
+            release: 0.08,
+        },
+    ),
+    (
+        "swell",
+        AdsrParams {
+            attack: 0.5,
+            decay: 0.2,
+            sustain: 0.7,
+            release: 0.8,
+        },
+    ),
+];
