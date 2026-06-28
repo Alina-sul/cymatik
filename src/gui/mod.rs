@@ -5,6 +5,7 @@
 
 mod app;
 mod controls;
+mod fonts;
 mod keyboard;
 mod theme;
 
@@ -20,6 +21,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app = app::SoundVisApp::new(params_tx, stream);
 
     let options = eframe::NativeOptions::default();
-    eframe::run_native("sound-vis", options, Box::new(move |_cc| Ok(Box::new(app))))
-        .map_err(|e| format!("eframe error: {e}").into())
+    eframe::run_native(
+        "sound-vis",
+        options,
+        Box::new(move |cc| {
+            fonts::install(&cc.egui_ctx);
+            Ok(Box::new(app))
+        }),
+    )
+    .map_err(|e| format!("eframe error: {e}").into())
 }
