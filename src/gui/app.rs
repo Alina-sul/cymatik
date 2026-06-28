@@ -8,11 +8,14 @@
 use super::theme::Theme;
 use super::view::ViewMode;
 use super::{controls, keyboard, theme, view};
+use crate::dsp::pitch::hz_to_midi;
 use crate::params::Params;
-use eframe::egui;
+use eframe::egui::{self, RichText};
 
-/// Fraction of the central width given to the left (visualization) column.
-const LEFT_FRACTION: f32 = 0.6;
+/// Note names for the status readout.
+const NOTE_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 
 /// The sound-vis GUI application.
 pub struct SoundVisApp {
@@ -81,6 +84,8 @@ impl eframe::App for SoundVisApp {
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("sound-vis");
+                ui.add_space(12.0);
+                status_strip(ui, &self.params);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(self.theme.toggle_label()).clicked() {
                         self.theme = self.theme.toggled();
@@ -89,20 +94,17 @@ impl eframe::App for SoundVisApp {
             });
             ui.separator();
 
-            let height = ui.available_height();
-            let left_width = ui.available_width() * LEFT_FRACTION;
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(left_width, height),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| self.left_column(ui),
-                );
-                ui.separator();
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), height),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| mouse_note = self.right_column(ui),
-                );
+            // Right: keys + controls (resizable, with a draggable divider).
+            egui::Panel::right("controls_panel")
+                .resizable(true)
+                .default_size(380.0)
+                .show(ui, |ui| {
+                    mouse_note = self.right_column(ui);
+                });
+
+            // Left: visualizations + math panel fill the remaining space.
+            egui::CentralPanel::default().show(ui, |ui| {
+                self.left_column(ui);
             });
         });
 
@@ -120,4 +122,26 @@ impl eframe::App for SoundVisApp {
         // Keep frames flowing so held notes / pointer state stay live.
         ctx.request_repaint();
     }
+}
+
+/// Draws the live status readout: current note name, frequency, and gate state.
+fn status_strip(ui: &mut egui::Ui, params: &Params) {
+    let hz = params.voice.freq_hz;
+    ui.monospace(format!("{:<3} {hz:>5.0} Hz", note_label(hz)));
+
+    let (dot, color) = if params.gate {
+        ("●", ui.visuals().hyperlink_color)
+    } else {
+        ("○", ui.visuals().weak_text_color())
+    };
+    ui.label(RichText::new(dot).monospace().color(color))
+        .on_hover_text(if params.gate { "sounding" } else { "idle" });
+}
+
+/// Formats a frequency as the nearest note name + octave (e.g. `A4`).
+fn note_label(hz: f32) -> String {
+    let midi = hz_to_midi(hz).round() as i32;
+    let name = NOTE_NAMES[midi.rem_euclid(12) as usize];
+    let octave = midi.div_euclid(12) - 1;
+    format!("{name}{octave}")
 }

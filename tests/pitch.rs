@@ -1,6 +1,6 @@
 //! Pitch-conversion integration tests.
 
-use sound_vis::dsp::pitch::{cents_to_ratio, midi_to_hz};
+use sound_vis::dsp::pitch::{cents_to_ratio, hz_to_midi, midi_to_hz};
 
 #[test]
 fn midi_reference_pitches() {
@@ -10,6 +10,14 @@ fn midi_reference_pitches() {
     assert!((midi_to_hz(57) - 220.0).abs() < 1e-2);
     // Middle C (C4) ≈ 261.63 Hz.
     assert!((midi_to_hz(60) - 261.63).abs() < 0.1);
+}
+
+#[test]
+fn hz_to_midi_inverts_midi_to_hz() {
+    for note in [21u8, 60, 69, 81, 108] {
+        let recovered = hz_to_midi(midi_to_hz(note)).round() as u8;
+        assert_eq!(recovered, note);
+    }
 }
 
 #[test]

@@ -67,4 +67,11 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     visuals.widgets.active.bg_stroke.color = accent;
 
     ctx.set_visuals(visuals);
+
+    // A little more breathing room than the egui defaults.
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = egui::vec2(8.0, 7.0);
+        style.spacing.slider_width = 150.0;
+        style.spacing.button_padding = egui::vec2(8.0, 4.0);
+    });
 }
