@@ -8,6 +8,7 @@ mod controls;
 mod fonts;
 mod keyboard;
 mod theme;
+mod view;
 
 use crate::audio;
 use crate::params::Params;
@@ -20,7 +21,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let stream = audio::start(params_rx)?;
     let app = app::SoundVisApp::new(params_tx, stream);
 
-    let options = eframe::NativeOptions::default();
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]),
+        ..Default::default()
+    };
     eframe::run_native(
         "sound-vis",
         options,
