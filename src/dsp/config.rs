@@ -35,12 +35,9 @@ pub const LEVEL_MAX: f32 = 1.0;
 
 // --- Noise ---
 
-/// Default white-noise level (0–1).
+/// Default white-noise level (0–1). Uses the generic `LEVEL_MIN`/`LEVEL_MAX`
+/// range like the other level sliders.
 pub const DEFAULT_NOISE_LEVEL: f32 = 0.0;
-
-/// White-noise level range.
-pub const NOISE_LEVEL_MIN: f32 = 0.0;
-pub const NOISE_LEVEL_MAX: f32 = 1.0;
 
 // --- Filter ---
 

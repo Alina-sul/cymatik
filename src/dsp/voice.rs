@@ -87,11 +87,11 @@ impl Voice {
             .set(params.filter_type, params.cutoff_hz, params.resonance);
     }
 
-    /// Starts a note: retriggers the envelope and clears the oscillator/filter
-    /// state for a clean attack. Pitch comes from `params.freq_hz`.
+    /// Starts a note by retriggering the envelope from its current level. Pitch
+    /// comes from `params.freq_hz`. The oscillator phase and filter state are
+    /// intentionally *not* reset: zeroing them mid-signal causes a click on a
+    /// legato retrigger, and the attack ramp already shapes the transient.
     pub fn note_on(&mut self) {
-        self.osc.reset();
-        self.filter.reset();
         self.env.note_on();
     }
 

@@ -257,13 +257,13 @@ fn knob(ui: &mut egui::Ui, k: Knob) {
 fn waveform_selector(ui: &mut egui::Ui, waveform: &mut Waveform) {
     ui.horizontal(|ui| {
         ui.label("Waveform");
-        for w in [
-            Waveform::Sine,
-            Waveform::Triangle,
-            Waveform::Saw,
-            Waveform::Square,
+        for (w, label) in [
+            (Waveform::Sine, "Sine"),
+            (Waveform::Triangle, "Triangle"),
+            (Waveform::Saw, "Saw"),
+            (Waveform::Square, "Square"),
         ] {
-            ui.selectable_value(waveform, w, format!("{w:?}"));
+            ui.selectable_value(waveform, w, label);
         }
     });
 }
@@ -271,8 +271,12 @@ fn waveform_selector(ui: &mut egui::Ui, waveform: &mut Waveform) {
 fn filter_selector(ui: &mut egui::Ui, filter_type: &mut FilterType) {
     ui.horizontal(|ui| {
         ui.label("Type");
-        for f in [FilterType::Low, FilterType::High, FilterType::Band] {
-            ui.selectable_value(filter_type, f, format!("{f:?}"));
+        for (f, label) in [
+            (FilterType::Low, "Low"),
+            (FilterType::High, "High"),
+            (FilterType::Band, "Band"),
+        ] {
+            ui.selectable_value(filter_type, f, label);
         }
     });
 }

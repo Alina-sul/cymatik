@@ -26,10 +26,12 @@ pub struct SoundVisApp {
     /// Current GUI-side control values (the slider state lives here).
     params: Params,
     theme: Theme,
+    /// The theme last applied to the egui context; `None` forces a first apply.
+    applied_theme: Option<Theme>,
     view_mode: ViewMode,
     /// Drone toggle: keeps the gate open with no key held.
     hold: bool,
-    kb: keyboard::KeyboardState,
+    keyboard_state: keyboard::KeyboardState,
     /// Piano note held by the pointer on the previous frame (for trigger edges).
     prev_mouse_note: Option<u8>,
 }
@@ -42,9 +44,10 @@ impl SoundVisApp {
             _stream: stream,
             params: Params::default(),
             theme: Theme::Dark,
+            applied_theme: None,
             view_mode: ViewMode::TwoD,
             hold: false,
-            kb: keyboard::KeyboardState::default(),
+            keyboard_state: keyboard::KeyboardState::default(),
             prev_mouse_note: None,
         }
     }
@@ -75,10 +78,15 @@ impl eframe::App for SoundVisApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Owned context handle so we can read input / set visuals while drawing.
         let ctx = ui.ctx().clone();
-        theme::apply(&ctx, self.theme);
+
+        // Apply the theme only when it changes, not every frame.
+        if self.applied_theme != Some(self.theme) {
+            theme::apply(&ctx, self.theme);
+            self.applied_theme = Some(self.theme);
+        }
 
         // Computer-keyboard play (also bumps the trigger on fresh presses).
-        keyboard::process_key_events(&ctx, &mut self.params, &mut self.kb);
+        keyboard::process_key_events(&ctx, &mut self.params, &mut self.keyboard_state);
 
         let mut mouse_note = None;
         egui::CentralPanel::default().show(ui, |ui| {
@@ -110,7 +118,7 @@ impl eframe::App for SoundVisApp {
 
         keyboard::apply_play_state(
             &mut self.params,
-            &self.kb,
+            &self.keyboard_state,
             mouse_note,
             self.hold,
             &mut self.prev_mouse_note,
@@ -124,10 +132,14 @@ impl eframe::App for SoundVisApp {
     }
 }
 
-/// Draws the live status readout: current note name, frequency, and gate state.
+/// Draws the live status readout: nearest note name + octave, frequency, and
+/// gate state.
 fn status_strip(ui: &mut egui::Ui, params: &Params) {
     let hz = params.voice.freq_hz;
-    ui.monospace(format!("{:<3} {hz:>5.0} Hz", note_label(hz)));
+    let midi = hz_to_midi(hz).round() as i32;
+    let note = NOTE_NAMES[midi.rem_euclid(12) as usize];
+    let octave = midi.div_euclid(12) - 1;
+    ui.monospace(format!("{note}{octave:<2} {hz:>5.0} Hz"));
 
     let (dot, color) = if params.gate {
         ("●", ui.visuals().hyperlink_color)
@@ -136,12 +148,4 @@ fn status_strip(ui: &mut egui::Ui, params: &Params) {
     };
     ui.label(RichText::new(dot).monospace().color(color))
         .on_hover_text(if params.gate { "sounding" } else { "idle" });
-}
-
-/// Formats a frequency as the nearest note name + octave (e.g. `A4`).
-fn note_label(hz: f32) -> String {
-    let midi = hz_to_midi(hz).round() as i32;
-    let name = NOTE_NAMES[midi.rem_euclid(12) as usize];
-    let octave = midi.div_euclid(12) - 1;
-    format!("{name}{octave}")
 }

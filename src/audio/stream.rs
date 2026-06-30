@@ -19,6 +19,12 @@ where
     let sample_rate = config.sample_rate as f32;
     let channels = config.channels as usize;
 
+    // cpal guarantees at least one channel, but the per-frame `chunks_mut`
+    // below would panic on zero — fail loudly here rather than in the callback.
+    if channels == 0 {
+        return Err("audio device reported zero output channels".into());
+    }
+
     let mut voice = Voice::new(sample_rate);
     // Audio-thread-local play state, edge-detected against the snapshot.
     let mut last_trigger: u64 = 0;
@@ -33,11 +39,17 @@ where
             let params = *params_rx.read();
             voice.set_params(&params.voice);
 
-            // A new note-on bumps the trigger: retrigger the envelope.
+            // A new note-on bumps the trigger: retrigger the envelope, but only
+            // if the gate is actually open this snapshot. A key tapped and
+            // released within one GUI frame bumps the trigger with the gate
+            // already closed; retriggering then would attack and immediately
+            // release in the same block (a blip), so we swallow it instead.
             if params.trigger != last_trigger {
                 last_trigger = params.trigger;
-                voice.note_on();
-                gate_open = true;
+                if params.gate {
+                    voice.note_on();
+                    gate_open = true;
+                }
             }
             // Falling gate edge: release the note.
             if gate_open && !params.gate {
