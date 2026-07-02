@@ -90,7 +90,7 @@ pub fn views_and_math(
             .auto_shrink([false, false])
             .max_height(math_h - 12.0)
             .show(ui, |ui| {
-                math_panel::ui(ui, math, data.features);
+                math_panel::ui(ui, math, data.features, data.sample_rate);
             });
     });
 }
