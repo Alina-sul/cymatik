@@ -13,4 +13,5 @@ pub mod filter;
 pub mod noise;
 pub mod osc;
 pub mod pitch;
+pub mod smooth;
 pub mod voice;

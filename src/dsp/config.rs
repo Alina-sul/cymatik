@@ -12,20 +12,32 @@ use crate::dsp::env::AdsrParams;
 
 // --- Oscillator ---
 
+/// Default oscillator / play frequency (Hz).
+pub const DEFAULT_FREQ_HZ: f32 = 220.0;
+
+/// Oscillator frequency range (Hz), log-scaled in the UI.
+pub const FREQ_MIN_HZ: f32 = 20.0;
+pub const FREQ_MAX_HZ: f32 = 2_000.0;
+
 /// Default oscillator level (0–1).
 pub const DEFAULT_OSC_LEVEL: f32 = 0.8;
 
 /// Default detune applied to the oscillator (cents).
 pub const DEFAULT_DETUNE_CENTS: f32 = 0.0;
 
+/// Detune range (cents).
+pub const DETUNE_MIN_CENTS: f32 = -50.0;
+pub const DETUNE_MAX_CENTS: f32 = 50.0;
+
+/// Generic level range (0–1) for osc/noise/master sliders.
+pub const LEVEL_MIN: f32 = 0.0;
+pub const LEVEL_MAX: f32 = 1.0;
+
 // --- Noise ---
 
-/// Default white-noise level (0–1).
+/// Default white-noise level (0–1). Uses the generic `LEVEL_MIN`/`LEVEL_MAX`
+/// range like the other level sliders.
 pub const DEFAULT_NOISE_LEVEL: f32 = 0.0;
-
-/// White-noise level range.
-pub const NOISE_LEVEL_MIN: f32 = 0.0;
-pub const NOISE_LEVEL_MAX: f32 = 1.0;
 
 // --- Filter ---
 
@@ -51,16 +63,20 @@ pub const DEFAULT_DECAY_S: f32 = 0.1;
 pub const DEFAULT_SUSTAIN: f32 = 0.7;
 pub const DEFAULT_RELEASE_S: f32 = 0.3;
 
+/// Envelope slider maxima (the minimum is always 0).
+pub const ATTACK_MAX_S: f32 = 2.0;
+pub const DECAY_MAX_S: f32 = 2.0;
+pub const RELEASE_MAX_S: f32 = 3.0;
+
 // --- Master ---
 
 /// Default master output level (0–1).
 pub const DEFAULT_MASTER: f32 = 0.8;
 
-// --- Note gate ---
+// --- Smoothing ---
 
-/// How long each key press sounds before the envelope releases (seconds).
-/// Used while there is no real note-off from the terminal.
-pub const NOTE_GATE_SECS: f32 = 0.7;
+/// One-pole smoothing time for click-free amplitude changes (seconds).
+pub const SMOOTH_TIME_S: f32 = 0.01;
 
 // --- Pitch ---
 

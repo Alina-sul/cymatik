@@ -1,4 +1,4 @@
-# CLAUDE.md — sound-vis
+# CLAUDE.md — cymatik
 
 Native **macOS desktop synthesizer + sound visualizer** in Rust. All DSP is **hand-written**
 (no crate that hides synthesis); crates are allowed only for non-DSP plumbing (audio I/O, GUI,
@@ -7,7 +7,7 @@ heavy emphasis on display, live measurement, generative 3D, and an editable colo
 
 > Full spec + phased plan: `.claude/memory/PLAN.md` (local, gitignored). Spec source:
 > `~/Downloads/SPEC (4).md` (Hebrew). The spec calls the app "wavelab"; the project name is
-> **sound-vis**.
+> **cymatik**.
 
 ## Commands
 
@@ -28,11 +28,12 @@ Library + thin binary. `src/lib.rs` exposes the crate (`run()` wires audio + inp
 main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbing (`audio/`,
 `input`) all live in the library so the integration tests under `tests/` can exercise the DSP.
 
-- `src/dsp/` — hand-written primitives (`osc`, `noise`, `env`, `filter`, `voice`, `pitch`);
-  see `src/dsp/README.md`.
+- `src/dsp/` — hand-written primitives (`osc`, `noise`, `env`, `filter`, `voice`, `pitch`,
+  `smooth`) + `config.rs` (tweakable base sound constants); see `src/dsp/README.md`.
 - `src/audio/` — cpal device setup (`mod.rs`) + the real-time render callback (`stream.rs`).
-- `src/params.rs` — lock-free atomics transporting params to the audio thread.
-- `src/input.rs` — terminal keyboard (becomes `gui/keyboard.rs` in Phase 2).
+- `src/params.rs` — the `Params` snapshot sent GUI → audio via `triple_buffer`.
+- `src/gui/` — egui/eframe app (`app`), control panel (`controls`), keyboard + on-screen
+  piano (`keyboard`), dark/light theme (`theme`).
 - `tests/` — one integration-test file per DSP primitive.
 
 ## Hard constraints (non-negotiable)
@@ -65,8 +66,9 @@ moving on.
 
 ## Status
 
-- **Phase 0 (skeleton) — done.** cpal output open; clean A440 sine. Merged in PR #1.
-- **Phase 1 (primitives) — in progress.** Hand-written `dsp/` (`osc` 4 waveforms, `noise`
-  xorshift, `env` ADSR, `filter` RBJ biquad LP/HP/BP, `voice`), lock-free `params` atomics,
-  terminal `input` (virtual piano + live controls). Audio thread renders the voice. 18 unit
-  tests, clippy clean. Next: Phase 2 GUI (`eframe`/`egui`, sliders, `triple_buffer`).
+- **Phase 0 (skeleton) — done.** cpal output open; clean A440 sine. (PR #1)
+- **Phase 1 (primitives) — done.** Hand-written `dsp/`, library+bin split, tests/, CI. (PR #2)
+- **Phase 2 (GUI) — in progress.** `eframe`/`egui` app: every implemented §6 control as a
+  slider+number grouped by module, dark/light theme, computer-keyboard + on-screen piano with
+  real note on/off, `triple_buffer` param transport, click-free amplitude smoothing. Next:
+  Phase 3 (oscilloscope + spectrum + live feature vector + formula panel).

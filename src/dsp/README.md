@@ -1,6 +1,6 @@
 # `dsp/` — hand-written DSP primitives
 
-Every signal-processing primitive in sound-vis is written by hand here. No crate
+Every signal-processing primitive in cymatik is written by hand here. No crate
 that hides synthesis (e.g. `fundsp`, `rodio`) is used — the point of the project
 is to understand sound by building it. These modules are **pure**: parameterized
 only by sample rate, free of allocation and locks, and safe to drive directly
@@ -15,8 +15,9 @@ from the real-time audio callback.
 | `noise.rs` | White noise from an xorshift32 PRNG (no `rand`). | `Noise` |
 | `env.rs` | Gated ADSR amplitude envelope, linear segments, live-adjustable times. | `Adsr`, `AdsrParams` |
 | `filter.rs` | RBJ-cookbook biquad (low/high/band-pass), Direct Form II Transposed, cutoff + resonance. | `Biquad`, `FilterType` |
-| `voice.rs` | One monophonic voice: `osc + noise → filter → ADSR amp`, with detune. | `Voice`, `VoiceParams` |
-| `pitch.rs` | Pitch conversions shared with the input layer. | `midi_to_hz`, `cents_to_ratio` |
+| `voice.rs` | One monophonic voice: `osc + noise → filter → ADSR amp`, with detune and smoothed amplitude params. | `Voice`, `VoiceParams` |
+| `pitch.rs` | Pitch conversions shared with the GUI/input layer. | `midi_to_hz`, `cents_to_ratio` |
+| `smooth.rs` | One-pole parameter smoother (click-free slider changes). | `Smoother` |
 
 ## Signal flow (one voice)
 
