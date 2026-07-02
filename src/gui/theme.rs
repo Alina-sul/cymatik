@@ -29,8 +29,8 @@ impl Theme {
     /// The accent color — the one loud element; everything else stays quiet.
     fn accent(self) -> Color32 {
         match self {
-            Theme::Dark => Color32::from_rgb(0xFF, 0x8A, 0x5B), // warm amber
-            Theme::Light => Color32::from_rgb(0xC2, 0x41, 0x0C), // burnt orange
+            Theme::Dark => Color32::from_rgb(0xD9, 0x7B, 0xE8), // bright pink-purple
+            Theme::Light => Color32::from_rgb(0x9B, 0x2F, 0xA8), // deep pink-purple
         }
     }
 
