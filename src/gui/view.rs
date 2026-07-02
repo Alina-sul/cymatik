@@ -81,7 +81,18 @@ pub fn views_and_math(
     }
 
     ui.add_space(8.0);
-    math_panel::ui(ui, math, data.features);
+
+    // The math panel fills the remaining height in its own bordered, scrollable
+    // block — matching the other framed elements and never clipping its content.
+    let math_h = ui.available_height().max(120.0);
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .max_height(math_h - 12.0)
+            .show(ui, |ui| {
+                math_panel::ui(ui, math, data.features);
+            });
+    });
 }
 
 /// Runs `add` inside a fixed-height, full-width sub-UI.
