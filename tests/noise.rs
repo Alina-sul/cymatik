@@ -1,6 +1,6 @@
 //! White-noise integration tests.
 
-use sound_vis::dsp::noise::Noise;
+use timbre::dsp::noise::Noise;
 
 #[test]
 fn stays_in_range_and_varies() {

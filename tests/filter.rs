@@ -1,6 +1,6 @@
 //! Biquad filter integration tests.
 
-use sound_vis::dsp::filter::{Biquad, FilterType};
+use timbre::dsp::filter::{Biquad, FilterType};
 
 const SR: f32 = 48_000.0;
 

@@ -1,6 +1,6 @@
 //! Parameter-smoother integration tests.
 
-use sound_vis::dsp::smooth::Smoother;
+use timbre::dsp::smooth::Smoother;
 
 const SR: f32 = 48_000.0;
 

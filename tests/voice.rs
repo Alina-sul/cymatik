@@ -1,6 +1,6 @@
 //! Monophonic voice integration tests.
 
-use sound_vis::dsp::voice::{Voice, VoiceParams};
+use timbre::dsp::voice::{Voice, VoiceParams};
 
 const SR: f32 = 48_000.0;
 

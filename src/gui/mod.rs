@@ -19,14 +19,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Start audio first; the GUI then owns the stream to keep it alive.
     let stream = audio::start(params_rx)?;
-    let app = app::SoundVisApp::new(params_tx, stream);
+    let app = app::TimbreApp::new(params_tx, stream);
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "sound-vis",
+        "timbre",
         options,
         Box::new(move |cc| {
             fonts::install(&cc.egui_ctx);

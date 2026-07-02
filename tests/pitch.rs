@@ -1,6 +1,6 @@
 //! Pitch-conversion integration tests.
 
-use sound_vis::dsp::pitch::{cents_to_ratio, hz_to_midi, midi_to_hz};
+use timbre::dsp::pitch::{cents_to_ratio, hz_to_midi, midi_to_hz};
 
 #[test]
 fn midi_reference_pitches() {

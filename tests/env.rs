@@ -1,6 +1,6 @@
 //! ADSR envelope integration tests.
 
-use sound_vis::dsp::env::{Adsr, AdsrParams};
+use timbre::dsp::env::{Adsr, AdsrParams};
 
 const SR: f32 = 48_000.0;
 

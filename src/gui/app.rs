@@ -17,8 +17,8 @@ const NOTE_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
-/// The sound-vis GUI application.
-pub struct SoundVisApp {
+/// The timbre GUI application.
+pub struct TimbreApp {
     /// Producer end of the parameter `triple_buffer`.
     params_tx: triple_buffer::Input<Params>,
     /// Held to keep the audio stream alive for the session.
@@ -36,7 +36,7 @@ pub struct SoundVisApp {
     prev_mouse_note: Option<u8>,
 }
 
-impl SoundVisApp {
+impl TimbreApp {
     /// Creates the app with the parameter producer and the live audio stream.
     pub fn new(params_tx: triple_buffer::Input<Params>, stream: cpal::Stream) -> Self {
         Self {
@@ -74,7 +74,7 @@ impl SoundVisApp {
     }
 }
 
-impl eframe::App for SoundVisApp {
+impl eframe::App for TimbreApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Owned context handle so we can read input / set visuals while drawing.
         let ctx = ui.ctx().clone();
@@ -91,7 +91,7 @@ impl eframe::App for SoundVisApp {
         let mut mouse_note = None;
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("sound-vis");
+                ui.heading("timbre");
                 ui.add_space(12.0);
                 status_strip(ui, &self.params);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

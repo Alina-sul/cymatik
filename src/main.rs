@@ -1,9 +1,9 @@
-//! sound-vis — binary entry point.
+//! timbre — binary entry point.
 //!
-//! A thin shell over the library: all logic lives in the `sound_vis` crate.
+//! A thin shell over the library: all logic lives in the `timbre` crate.
 
 fn main() {
-    if let Err(err) = sound_vis::run() {
+    if let Err(err) = timbre::run() {
         eprintln!("error: {err}");
         std::process::exit(1);
     }
