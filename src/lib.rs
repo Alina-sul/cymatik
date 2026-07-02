@@ -1,4 +1,4 @@
-//! timbre — native macOS synthesizer + sound visualizer.
+//! cymatik — native macOS synthesizer + sound visualizer.
 //!
 //! The crate is split into a library (this) and a thin binary (`main.rs`). The
 //! library holds everything: the hand-written DSP (`dsp`), the parameter

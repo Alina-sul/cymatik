@@ -1,6 +1,6 @@
 //! Oscillator integration tests.
 
-use timbre::dsp::osc::{Osc, Waveform};
+use cymatik::dsp::osc::{Osc, Waveform};
 
 const SR: f32 = 48_000.0;
 

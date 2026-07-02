@@ -1,6 +1,6 @@
 //! ADSR envelope integration tests.
 
-use timbre::dsp::env::{Adsr, AdsrParams};
+use cymatik::dsp::env::{Adsr, AdsrParams};
 
 const SR: f32 = 48_000.0;
 

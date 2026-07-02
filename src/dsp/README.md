@@ -1,6 +1,6 @@
 # `dsp/` — hand-written DSP primitives
 
-Every signal-processing primitive in timbre is written by hand here. No crate
+Every signal-processing primitive in cymatik is written by hand here. No crate
 that hides synthesis (e.g. `fundsp`, `rodio`) is used — the point of the project
 is to understand sound by building it. These modules are **pure**: parameterized
 only by sample rate, free of allocation and locks, and safe to drive directly

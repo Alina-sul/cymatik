@@ -1,6 +1,6 @@
 //! Parameter-smoother integration tests.
 
-use timbre::dsp::smooth::Smoother;
+use cymatik::dsp::smooth::Smoother;
 
 const SR: f32 = 48_000.0;
 

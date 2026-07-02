@@ -1,6 +1,6 @@
 //! White-noise integration tests.
 
-use timbre::dsp::noise::Noise;
+use cymatik::dsp::noise::Noise;
 
 #[test]
 fn stays_in_range_and_varies() {

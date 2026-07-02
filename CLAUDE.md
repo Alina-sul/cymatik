@@ -1,4 +1,4 @@
-# CLAUDE.md — timbre
+# CLAUDE.md — cymatik
 
 Native **macOS desktop synthesizer + sound visualizer** in Rust. All DSP is **hand-written**
 (no crate that hides synthesis); crates are allowed only for non-DSP plumbing (audio I/O, GUI,
@@ -7,7 +7,7 @@ heavy emphasis on display, live measurement, generative 3D, and an editable colo
 
 > Full spec + phased plan: `.claude/memory/PLAN.md` (local, gitignored). Spec source:
 > `~/Downloads/SPEC (4).md` (Hebrew). The spec calls the app "wavelab"; the project name is
-> **timbre**.
+> **cymatik**.
 
 ## Commands
 
