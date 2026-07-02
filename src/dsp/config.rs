@@ -78,6 +78,21 @@ pub const DEFAULT_MASTER: f32 = 0.8;
 /// One-pole smoothing time for click-free amplitude changes (seconds).
 pub const SMOOTH_TIME_S: f32 = 0.01;
 
+// --- Analysis / display ---
+
+/// FFT window size for the spectrum and feature extraction. Power of two.
+pub const FFT_SIZE: usize = 2048;
+
+/// Number of most-recent samples the oscilloscope draws.
+pub const SCOPE_LEN: usize = 1024;
+
+/// Capacity of the audio→GUI sample ring buffer. Sized well above one GUI
+/// frame's worth of samples so the GUI can drain in bursts without overrun.
+pub const SAMPLE_RING_CAPACITY: usize = 8192;
+
+/// Floor for dB readouts and the spectrum display; quieter values clamp here.
+pub const DB_FLOOR: f32 = -100.0;
+
 // --- Pitch ---
 
 /// Reference pitch: MIDI note [`A4_MIDI`] is tuned to [`A4_HZ`].

@@ -2,17 +2,20 @@
 
 use crate::dsp::voice::Voice;
 use crate::params::Params;
+use crate::scope_buffer::SampleProducer;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
+use ringbuf::traits::Producer;
 use triple_buffer::Output;
 
 /// Builds the output stream for sample type `T` and starts playback. Returns the
-/// running stream, which the caller must keep alive.
+/// running stream (which the caller must keep alive) and the device sample rate.
 pub(super) fn build<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mut params_rx: Output<Params>,
-) -> Result<cpal::Stream, Box<dyn std::error::Error>>
+    mut scope_tx: SampleProducer,
+) -> Result<(cpal::Stream, f32), Box<dyn std::error::Error>>
 where
     T: SizedSample + FromSample<f32>,
 {
@@ -57,14 +60,21 @@ where
                 gate_open = false;
             }
 
-            // Fast path: gate closed and envelope fully decayed → silent.
+            // Fast path: gate closed and envelope fully decayed → silent. Still
+            // feed silence to the scope so it flatlines rather than freezing.
             if !gate_open && !voice.is_active() {
                 output.fill(T::from_sample(0.0f32));
+                for _ in 0..output.len() / channels {
+                    let _ = scope_tx.try_push(0.0);
+                }
                 return;
             }
 
             for frame in output.chunks_mut(channels) {
-                let value = T::from_sample(voice.process());
+                let mono = voice.process();
+                // Push the mono sample to the GUI scope (drop on overrun).
+                let _ = scope_tx.try_push(mono);
+                let value = T::from_sample(mono);
                 for sample in frame.iter_mut() {
                     *sample = value;
                 }
@@ -75,5 +85,5 @@ where
     )?;
 
     stream.play()?;
-    Ok(stream)
+    Ok((stream, sample_rate))
 }

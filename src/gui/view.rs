@@ -1,10 +1,10 @@
-//! View modes and the visualization area (left column).
-//!
-//! The 2D scope/spectrum (Phase 3), the 3D viewport (Phase 7), and the live math
-//! panel (Phase 3) are not built yet. This lays out the `2D / 3D / Both` toggle
-//! and framed placeholders so those phases drop straight into place.
+//! View modes and the visualization area (left column): the 2D scope/spectrum
+//! and math panel (Phase 3), with the 3D viewport still a placeholder (Phase 7).
 
-use eframe::egui::{self, Vec2};
+use super::math_panel;
+use super::scope::{self, ScopeMode};
+use crate::measure::Features;
+use eframe::egui::{self, Color32, Vec2};
 
 /// Which visualization fills the left column.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -14,7 +14,15 @@ pub enum ViewMode {
     Both,
 }
 
-/// The `2D / 3D / Both` toggle row.
+/// The data the visualization area reads each frame.
+pub struct ViewData<'a> {
+    pub waveform: &'a [f32],
+    pub spectrum: &'a [f32],
+    pub features: &'a Features,
+    pub sample_rate: f32,
+}
+
+/// The `2D / 3D / Both` view-mode toggle row.
 pub fn toggle(ui: &mut egui::Ui, mode: &mut ViewMode) {
     ui.horizontal(|ui| {
         ui.label("view");
@@ -24,26 +32,61 @@ pub fn toggle(ui: &mut egui::Ui, mode: &mut ViewMode) {
     });
 }
 
-/// Draws the visualization area for `mode`, then the math panel beneath it,
-/// filling the available height.
-pub fn views_and_math(ui: &mut egui::Ui, mode: ViewMode) {
-    let total = ui.available_height();
-    let views_h = ((total - 12.0) * 0.7).max(80.0);
+/// Draws the visualization area for `view_mode`, then the math panel beneath it.
+pub fn views_and_math(
+    ui: &mut egui::Ui,
+    view_mode: ViewMode,
+    scope_mode: &mut ScopeMode,
+    data: &ViewData,
+    accent: Color32,
+) {
+    // The 2D scope carries its own wave/spectrum toggle.
+    if matches!(view_mode, ViewMode::TwoD | ViewMode::Both) {
+        scope::toggle(ui, scope_mode);
+    }
 
-    match mode {
-        ViewMode::TwoD => placeholder(ui, views_h, "2D — oscilloscope / spectrum", "Phase 3"),
+    let total = ui.available_height();
+    let views_h = ((total - 12.0) * 0.68).max(80.0);
+
+    match view_mode {
+        ViewMode::TwoD => {
+            sized(ui, views_h, |ui| {
+                scope::draw(
+                    ui,
+                    *scope_mode,
+                    data.waveform,
+                    data.spectrum,
+                    data.sample_rate,
+                    accent,
+                )
+            });
+        }
         ViewMode::ThreeD => placeholder(ui, views_h, "3D — generative view", "Phase 7"),
         ViewMode::Both => {
             ui.columns(2, |cols| {
-                placeholder(&mut cols[0], views_h, "2D — scope / spectrum", "Phase 3");
+                sized(&mut cols[0], views_h, |ui| {
+                    scope::draw(
+                        ui,
+                        *scope_mode,
+                        data.waveform,
+                        data.spectrum,
+                        data.sample_rate,
+                        accent,
+                    )
+                });
                 placeholder(&mut cols[1], views_h, "3D — generative", "Phase 7");
             });
         }
     }
 
     ui.add_space(8.0);
-    let math_h = ui.available_height().max(60.0);
-    placeholder(ui, math_h, "ƒ  feature vector & live formulas", "Phase 3");
+    math_panel::ui(ui, data.features);
+}
+
+/// Runs `add` inside a fixed-height, full-width sub-UI.
+fn sized(ui: &mut egui::Ui, height: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let size = Vec2::new(ui.available_width(), height);
+    ui.allocate_ui(size, add);
 }
 
 /// A framed placeholder box with a vertically-centered title + subtitle.
