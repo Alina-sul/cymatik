@@ -9,6 +9,7 @@
 
 pub mod audio;
 pub mod dsp;
+pub mod formula;
 pub mod gui;
 pub mod measure;
 pub mod params;

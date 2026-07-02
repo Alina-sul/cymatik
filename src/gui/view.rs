@@ -1,7 +1,7 @@
 //! View modes and the visualization area (left column): the 2D scope/spectrum
 //! and math panel (Phase 3), with the 3D viewport still a placeholder (Phase 7).
 
-use super::math_panel;
+use super::math_panel::{self, MathPanelState};
 use super::scope::{self, ScopeMode};
 use crate::measure::Features;
 use eframe::egui::{self, Color32, Vec2};
@@ -37,6 +37,7 @@ pub fn views_and_math(
     ui: &mut egui::Ui,
     view_mode: ViewMode,
     scope_mode: &mut ScopeMode,
+    math: &mut MathPanelState,
     data: &ViewData,
     accent: Color32,
 ) {
@@ -80,7 +81,7 @@ pub fn views_and_math(
     }
 
     ui.add_space(8.0);
-    math_panel::ui(ui, data.features);
+    math_panel::ui(ui, math, data.features);
 }
 
 /// Runs `add` inside a fixed-height, full-width sub-UI.

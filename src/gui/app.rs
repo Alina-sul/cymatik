@@ -5,6 +5,7 @@
 //! math panel fill the left column, while the playing keys and controls stack in
 //! the right column.
 
+use super::math_panel::MathPanelState;
 use super::scope::ScopeMode;
 use super::theme::Theme;
 use super::view::{self, ViewData, ViewMode};
@@ -29,6 +30,7 @@ pub struct CymatikApp {
     applied_theme: Option<Theme>,
     view_mode: ViewMode,
     scope_mode: ScopeMode,
+    math: MathPanelState,
     /// Drone toggle: keeps the gate open with no key held.
     hold: bool,
     keyboard_state: keyboard::KeyboardState,
@@ -64,6 +66,7 @@ impl CymatikApp {
             applied_theme: None,
             view_mode: ViewMode::TwoD,
             scope_mode: ScopeMode::Wave,
+            math: MathPanelState::default(),
             hold: false,
             keyboard_state: keyboard::KeyboardState::default(),
             prev_mouse_note: None,
@@ -98,7 +101,14 @@ impl CymatikApp {
             features: &self.features,
             sample_rate: self.sample_rate,
         };
-        view::views_and_math(ui, self.view_mode, &mut self.scope_mode, &data, accent);
+        view::views_and_math(
+            ui,
+            self.view_mode,
+            &mut self.scope_mode,
+            &mut self.math,
+            &data,
+            accent,
+        );
     }
 
     /// Right column: the playing keys then the controls. Returns the piano note
