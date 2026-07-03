@@ -78,8 +78,10 @@ pub fn dominant_frequency(spectrum: &[f32], bin_hz: f32) -> f32 {
         return 0.0;
     }
 
-    // Parabolic interpolation using the two neighbours (guarded at the edges).
-    let delta = if peak_bin > 0 && peak_bin + 1 < spectrum.len() {
+    // Parabolic interpolation using the two neighbours. Require `peak_bin >= 2`
+    // so the left neighbour is never the DC bin (which can be large for a
+    // windowed/offset signal and would bias low-note estimates).
+    let delta = if peak_bin >= 2 && peak_bin + 1 < spectrum.len() {
         let a = spectrum[peak_bin - 1];
         let b = spectrum[peak_bin];
         let c = spectrum[peak_bin + 1];
@@ -131,18 +133,38 @@ impl Analyzer {
     /// and returning the feature vector.
     pub fn analyze(&mut self, samples: &[f32], sample_rate: f32) -> Features {
         let n = config::FFT_SIZE;
-
-        // Take the last `n` samples (windowed) into the complex buffer; zero-pad
-        // the front when fewer than `n` are available.
         let take = samples.len().min(n);
         let start = samples.len() - take;
+        let time = &samples[start..];
+
+        // Idle fast path: skip the O(n log n) FFT on a silent window and leave the
+        // spectrum zeroed. The GUI repaints continuously and the audio thread
+        // feeds silence when idle, so this avoids grinding the transform over
+        // zeros every frame. Report the dB levels at the floor (not 0 dB, which
+        // would read as full scale).
+        let level = rms(time);
+        if level <= 0.0 {
+            self.spectrum.iter_mut().for_each(|m| *m = 0.0);
+            return Features {
+                freq_hz: 0.0,
+                rms_db: config::DB_FLOOR,
+                peak_db: config::DB_FLOOR,
+                centroid_hz: 0.0,
+            };
+        }
+
+        // Window the newest `take` samples into the complex buffer; zero-pad the
+        // front when fewer than `n` are available. During the brief startup
+        // fill-up (`pad > 0`, first ~43 ms) the samples get the tail of the Hann
+        // curve rather than a taper sized to `take`; this is a harmless one-time
+        // transient that self-corrects once the buffer fills.
         let pad = n - take;
         for slot in self.buffer.iter_mut().take(pad) {
             *slot = Complex::new(0.0, 0.0);
         }
-        for i in 0..take {
+        for (i, &sample) in time.iter().enumerate() {
             let w = self.window[pad + i];
-            self.buffer[pad + i] = Complex::new(samples[start + i] * w, 0.0);
+            self.buffer[pad + i] = Complex::new(sample * w, 0.0);
         }
 
         self.fft
@@ -155,10 +177,9 @@ impl Analyzer {
         }
 
         let bin_hz = sample_rate / n as f32;
-        let time = &samples[start..];
         Features {
             freq_hz: dominant_frequency(&self.spectrum, bin_hz),
-            rms_db: linear_to_db(rms(time)),
+            rms_db: linear_to_db(level),
             peak_db: linear_to_db(peak(time)),
             centroid_hz: spectral_centroid(&self.spectrum, bin_hz),
         }

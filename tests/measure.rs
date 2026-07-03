@@ -66,3 +66,24 @@ fn analyzer_recovers_a_sine_frequency() {
     assert!(f.rms_db > -6.0, "rms too low: {} dB", f.rms_db);
     assert!(f.peak_db > -3.0, "peak too low: {} dB", f.peak_db);
 }
+
+#[test]
+fn analyzer_reports_floor_on_silence() {
+    let mut analyzer = Analyzer::default();
+    let silence = vec![0.0f32; 4_096];
+    let f = analyzer.analyze(&silence, SR);
+    // Silence must read at the dB floor, not 0 dB (which would be full scale).
+    assert!(
+        f.rms_db <= -100.0,
+        "silence rms should be at floor: {}",
+        f.rms_db
+    );
+    assert!(
+        f.peak_db <= -100.0,
+        "silence peak should be at floor: {}",
+        f.peak_db
+    );
+    assert_eq!(f.freq_hz, 0.0);
+    // The spectrum is zeroed on the idle path.
+    assert!(analyzer.spectrum().iter().all(|&m| m == 0.0));
+}

@@ -49,32 +49,24 @@ pub fn views_and_math(
     let total = ui.available_height();
     let views_h = ((total - 12.0) * 0.68).max(80.0);
 
+    // Shared by the TwoD and Both arms so the scope call site stays single.
+    let draw_scope = |ui: &mut egui::Ui| {
+        scope::draw(
+            ui,
+            *scope_mode,
+            data.waveform,
+            data.spectrum,
+            data.sample_rate,
+            accent,
+        );
+    };
+
     match view_mode {
-        ViewMode::TwoD => {
-            sized(ui, views_h, |ui| {
-                scope::draw(
-                    ui,
-                    *scope_mode,
-                    data.waveform,
-                    data.spectrum,
-                    data.sample_rate,
-                    accent,
-                )
-            });
-        }
+        ViewMode::TwoD => sized(ui, views_h, draw_scope),
         ViewMode::ThreeD => placeholder(ui, views_h, "3D — generative view", "Phase 7"),
         ViewMode::Both => {
             ui.columns(2, |cols| {
-                sized(&mut cols[0], views_h, |ui| {
-                    scope::draw(
-                        ui,
-                        *scope_mode,
-                        data.waveform,
-                        data.spectrum,
-                        data.sample_rate,
-                        accent,
-                    )
-                });
+                sized(&mut cols[0], views_h, draw_scope);
                 placeholder(&mut cols[1], views_h, "3D — generative", "Phase 7");
             });
         }
