@@ -9,6 +9,7 @@ use super::controls::{self, keyboard};
 use super::style::{self, Theme};
 use super::visuals::colormap::ColorMapEditor;
 use super::visuals::math_panel::MathPanelState;
+use super::visuals::render3d::Mode3d;
 use super::visuals::scope::ScopeMode;
 use super::visuals::{self, ViewData, ViewMode};
 use crate::colormap::ColorMap;
@@ -33,6 +34,7 @@ pub struct CymatikApp {
     applied_theme: Option<Theme>,
     view_mode: ViewMode,
     scope_mode: ScopeMode,
+    mode3d: Mode3d,
     math: MathPanelState,
     /// Drone toggle: keeps the gate open with no key held.
     hold: bool,
@@ -88,6 +90,7 @@ impl CymatikApp {
             applied_theme: None,
             view_mode: ViewMode::TwoD,
             scope_mode: ScopeMode::Wave,
+            mode3d: Mode3d::Shape,
             math: MathPanelState::default(),
             hold: false,
             keyboard_state: keyboard::KeyboardState::default(),
@@ -139,6 +142,7 @@ impl CymatikApp {
             ui,
             self.view_mode,
             &mut self.scope_mode,
+            &mut self.mode3d,
             &mut self.math,
             &data,
             accent,

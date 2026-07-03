@@ -171,26 +171,36 @@ and it genuinely differs between people (especially synesthetes). So:
 
 This same mapping will later drive the 3D visuals and more.
 
-## 7. The 3D view — cymatics
+## 7. The 3D view — the sound as a shape
 
-The **3D** (and **both**) view toggle shows a **cymatics** visualization — the
-thing the app is named for. **Cymatics** is the study of *visible sound*: when you
-vibrate a plate, standing waves form lines where the plate doesn't move, and sand
-sprinkled on top collects along those lines into geometric **Chladni figures**.
+The **3D** (and **both**) view turns the sound into a **rotating 3D shape** — the
+three-dimensional cousin of the oscilloscope. It has a small **shape / cymatics**
+sub-toggle:
 
-cymatik computes those figures live on the GPU (a small shader) and drives them
-with your sound:
+### shape (the default)
 
-- The **pattern's complexity** grows with pitch and brightness — higher, brighter
-  notes make finer, busier figures.
-- The **glow** follows loudness — bright when you play, faint at rest.
-- The **color** comes from your color map (the current note's swatch), so the
-  whole thing is tinted by the sound-to-color mapping too.
+A wireframe sphere whose surface is **pushed outward by the spectrum**. Each
+height on the sphere maps to a frequency (low at the bottom, high at the top), and
+that frequency's loudness bulges the surface there:
 
-It reacts in real time and slowly evolves while a note is held. (This runs on the
-graphics card and never touches the audio, so it can't cause glitches.) If your
-system can't provide the GPU backend, the panel says so and the 2D views still
-work.
+- A **pure tone** (sine) → a nearly smooth ball with one gentle bulge.
+- A **rich or processed sound** (saw, drive, lots of harmonics) → a **spiky, lumpy
+  shape** — the spikes *are* the extra frequencies. Add drive or open the filter
+  and watch new spikes grow.
+
+It rotates so you see it in 3D, and it's tinted by the color map (the current
+note's color).
+
+### cymatics (a bonus)
+
+The **cymatics** sub-mode shows a **Chladni figure** — the geometric standing-wave
+pattern that appears when you vibrate a plate and sprinkle sand on it (the science
+the app is named after). Its pattern gets finer with pitch/brightness and glows
+with loudness.
+
+Both run on the graphics card from the measured features, so they never touch the
+audio and can't cause glitches. If your system can't provide the GPU backend, the
+panel says so and the 2D views still work.
 
 ## 8. A guided experiment
 

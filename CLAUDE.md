@@ -99,7 +99,8 @@ moving on.
   summed under the live synth; plus an `Edge` edge-detector cleanup. (PR #7)
 - **Phase 6 (color map) — done.** `colormap` (OKLab math + editable 12-swatch map),
   spectrum colored per-frequency, top-bar color editor. (PR #8)
-- **Phase 7 (3D + cymatics) — in progress.** Raw wgpu/WGSL cymatics (Chladni standing-wave)
-  viewport via `egui_wgpu::CallbackTrait` (`gui/visuals/render3d` + `cymatics.wgsl`), driven by
-  the feature vector + colored by the color map, wired into the 2D/3D/both toggle. eframe now
-  uses the Wgpu renderer. Next: Phase 8 (reverse view — draw→sound).
+- **Phase 7 (3D) — in progress.** Raw wgpu/WGSL 3D viewport via `egui_wgpu::CallbackTrait`
+  (`gui/visuals/render3d/`): **shape** = a spectrum-displaced rotating wireframe sphere (the
+  primary "sound shape"; `shape.wgsl` + `mat4`/`sphere`), **cymatics** = a Chladni standing-wave
+  shader (bonus; `cymatics.wgsl`), with a shape/cymatics sub-toggle. Driven by the feature vector
+  + colored by the map; eframe uses the Wgpu renderer. Next: Phase 8 (reverse view — draw→sound).

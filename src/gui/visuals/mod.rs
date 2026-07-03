@@ -10,9 +10,10 @@ pub mod scope;
 use crate::colormap::ColorMap;
 use crate::colormap::oklab::Rgb;
 use crate::dsp::config;
-use crate::measure::Features;
+use crate::measure::{Features, linear_to_db};
 use eframe::egui::{self, Color32, Vec2};
 use math_panel::MathPanelState;
+use render3d::{Mode3d, SHAPE_BINS};
 use scope::ScopeMode;
 
 /// Which visualization fills the left column.
@@ -51,21 +52,27 @@ pub fn views_and_math(
     ui: &mut egui::Ui,
     view_mode: ViewMode,
     scope_mode: &mut ScopeMode,
+    mode3d: &mut Mode3d,
     math: &mut MathPanelState,
     data: &ViewData,
     accent: Color32,
 ) {
-    // The 2D scope carries its own wave/spectrum toggle.
+    // Each view carries its own sub-toggle.
     if matches!(view_mode, ViewMode::TwoD | ViewMode::Both) {
         scope::toggle(ui, scope_mode);
+    }
+    if matches!(view_mode, ViewMode::ThreeD | ViewMode::Both) {
+        mode3d_toggle(ui, mode3d);
     }
 
     let total = ui.available_height();
     let views_h = ((total - 12.0) * 0.68).max(80.0);
 
-    // The dominant color + loudness driving the 3D view.
+    // What drives the 3D view this frame.
     let color = view_color(data);
     let rms01 = ((data.features.rms_db - config::DB_FLOOR) / -config::DB_FLOOR).clamp(0.0, 1.0);
+    let shape_spec = shape_spectrum(data.spectrum, data.sample_rate);
+    let mode = *mode3d;
 
     // Shared closures so each call site stays single across the match arms.
     let draw_scope = |ui: &mut egui::Ui| {
@@ -83,11 +90,13 @@ pub fn views_and_math(
         if data.has_3d {
             render3d::paint(
                 ui,
+                mode,
                 data.time,
+                color,
                 data.features.freq_hz,
                 rms01,
                 data.features.centroid_hz,
-                color,
+                &shape_spec,
             );
         } else {
             placeholder(ui, views_h, "3D — needs the wgpu backend", "unavailable");
@@ -118,6 +127,37 @@ pub fn views_and_math(
                 math_panel::ui(ui, math, data.features, data.sample_rate);
             });
     });
+}
+
+/// The `shape / cymatics` toggle for the 3D view.
+fn mode3d_toggle(ui: &mut egui::Ui, mode: &mut Mode3d) {
+    ui.horizontal(|ui| {
+        ui.selectable_value(mode, Mode3d::Shape, "shape");
+        ui.selectable_value(mode, Mode3d::Cymatics, "cymatics");
+    });
+}
+
+/// Samples the magnitude spectrum at [`SHAPE_BINS`] log-spaced frequencies
+/// (20 Hz–8 kHz), each normalized to `[0, 1]` — the displacement the sound shape
+/// applies around the sphere.
+fn shape_spectrum(spectrum: &[f32], sample_rate: f32) -> [f32; SHAPE_BINS] {
+    let mut out = [0.0; SHAPE_BINS];
+    if spectrum.len() < 2 {
+        return out;
+    }
+    let bin_hz = sample_rate / config::FFT_SIZE as f32;
+    let log_min = 20.0_f32.ln();
+    let log_max = 8_000.0_f32.ln();
+    for (k, slot) in out.iter_mut().enumerate() {
+        let t = k as f32 / (SHAPE_BINS - 1) as f32;
+        let freq = (log_min + t * (log_max - log_min)).exp();
+        let bin = (freq / bin_hz) as usize;
+        if bin < spectrum.len() {
+            let db = linear_to_db(spectrum[bin]);
+            *slot = ((db - config::DB_FLOOR) / -config::DB_FLOOR).clamp(0.0, 1.0);
+        }
+    }
+    out
 }
 
 /// The dominant color for the 3D view: the fundamental's swatch at full
