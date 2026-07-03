@@ -1,9 +1,17 @@
 //! 2D visualization: oscilloscope (time domain) and spectrum (frequency
 //! domain), drawn with the egui painter, with a toggle between them.
 
+use crate::colormap::ColorMap;
+use crate::colormap::oklab::Rgb;
 use crate::dsp::config;
-use crate::measure::linear_to_db;
+use crate::measure::{db_to_unit, linear_to_db};
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+
+/// Converts a colormap [`Rgb`] to an egui color.
+fn to_color32(c: Rgb) -> Color32 {
+    let [r, g, b] = c.to_u8();
+    Color32::from_rgb(r, g, b)
+}
 
 /// Which 2D view the scope panel shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,7 +32,8 @@ pub fn toggle(ui: &mut egui::Ui, mode: &mut ScopeMode) {
     });
 }
 
-/// Draws the scope filling `height` pixels of the available width.
+/// Draws the scope filling `height` pixels of the available width. The spectrum
+/// is colored per-frequency by `colormap`; the waveform uses `accent`.
 pub fn draw(
     ui: &mut egui::Ui,
     mode: ScopeMode,
@@ -32,6 +41,7 @@ pub fn draw(
     spectrum: &[f32],
     sample_rate: f32,
     accent: Color32,
+    colormap: &ColorMap,
 ) {
     let (rect, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), ui.available_height()),
@@ -46,7 +56,7 @@ pub fn draw(
 
     match mode {
         ScopeMode::Wave => draw_wave(&painter, rect, waveform, accent),
-        ScopeMode::Spectrum => draw_spectrum(&painter, rect, spectrum, sample_rate, accent),
+        ScopeMode::Spectrum => draw_spectrum(&painter, rect, spectrum, sample_rate, colormap),
     }
 }
 
@@ -69,13 +79,14 @@ fn draw_wave(painter: &egui::Painter, rect: Rect, waveform: &[f32], accent: Colo
     painter.add(egui::Shape::line(points, Stroke::new(1.5, accent)));
 }
 
-/// Draws the magnitude spectrum: log-frequency x, dB y.
+/// Draws the magnitude spectrum as colored bars: log-frequency x, dB height,
+/// each bar colored by its frequency's pitch-class swatch (brightness = level).
 fn draw_spectrum(
     painter: &egui::Painter,
     rect: Rect,
     spectrum: &[f32],
     sample_rate: f32,
-    accent: Color32,
+    colormap: &ColorMap,
 ) {
     if spectrum.len() < 2 {
         return;
@@ -84,22 +95,15 @@ fn draw_spectrum(
     let log_min = SPECTRUM_MIN_HZ.ln();
     let log_span = (SPECTRUM_MAX_HZ.ln() - log_min).max(f32::EPSILON);
 
-    // Map a bin's dB magnitude to a y within the rect ([DB_FLOOR, 0] → bottom→top).
-    let y_for_db = |db: f32| {
-        let t = ((db - config::DB_FLOOR) / -config::DB_FLOOR).clamp(0.0, 1.0);
-        rect.bottom() - t * rect.height()
-    };
-
-    let mut points = Vec::with_capacity(spectrum.len());
     for (bin, &mag) in spectrum.iter().enumerate().skip(1) {
         let freq = bin as f32 * bin_hz;
         if !(SPECTRUM_MIN_HZ..=SPECTRUM_MAX_HZ).contains(&freq) {
             continue;
         }
+        let t = db_to_unit(linear_to_db(mag));
         let x = rect.left() + (freq.ln() - log_min) / log_span * rect.width();
-        points.push(Pos2::new(x, y_for_db(linear_to_db(mag))));
-    }
-    if points.len() >= 2 {
-        painter.add(egui::Shape::line(points, Stroke::new(1.5, accent)));
+        let top = rect.bottom() - t * rect.height();
+        let color = to_color32(colormap.color_for_freq(freq, t));
+        painter.vline(x, top..=rect.bottom(), Stroke::new(1.5, color));
     }
 }

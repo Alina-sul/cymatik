@@ -1,14 +1,12 @@
-//! Filter and filter-envelope controls.
+//! Filter controls.
 
 use super::super::knob::{group, knob};
-use super::adsr_knobs;
 use crate::dsp::config;
-use crate::dsp::env::AdsrParams;
 use crate::dsp::filter::FilterType;
 use crate::dsp::voice::VoiceParams;
 use eframe::egui;
 
-/// Draws the Filter and Filter Env groups.
+/// Draws the Filter group.
 pub(super) fn show(ui: &mut egui::Ui, v: &mut VoiceParams) {
     group(ui, "Filter", |ui| {
         filter_selector(ui, &mut v.filter_type);
@@ -32,29 +30,6 @@ pub(super) fn show(ui: &mut egui::Ui, v: &mut VoiceParams) {
         .hint("Resonance (Q) — emphasis around the cutoff.")
         .show(ui);
     });
-
-    group(ui, "Filter Env", |ui| {
-        knob(
-            "Amount",
-            &mut v.filter_env_amount,
-            config::FILTER_ENV_AMOUNT_MIN..=config::FILTER_ENV_AMOUNT_MAX,
-        )
-        .default(config::DEFAULT_FILTER_ENV_AMOUNT)
-        .suffix(" oct")
-        .hint("How far the envelope sweeps the cutoff (± octaves; 0 = off).")
-        .show(ui);
-        adsr_knobs(ui, &mut v.filter_env, filter_env_defaults());
-    });
-}
-
-/// The filter envelope's default shape (its reset target).
-fn filter_env_defaults() -> AdsrParams {
-    AdsrParams {
-        attack: config::DEFAULT_FILTER_ENV_ATTACK_S,
-        decay: config::DEFAULT_FILTER_ENV_DECAY_S,
-        sustain: config::DEFAULT_FILTER_ENV_SUSTAIN,
-        release: config::DEFAULT_FILTER_ENV_RELEASE_S,
-    }
 }
 
 fn filter_selector(ui: &mut egui::Ui, filter_type: &mut FilterType) {

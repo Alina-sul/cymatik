@@ -59,8 +59,6 @@ reset it** to its default. Drag the divider between the two columns to resize.
 | **Filter** | Type | low / high / band | which frequencies pass |
 | | Cutoff | 20–18000 Hz | where the filter acts |
 | | Resonance | 0.1–25 | emphasis/ring at the cutoff |
-| **Filter Env** | Amount | ±4 oct | auto-sweep the cutoff per note (0 = off) — the classic "pluck opens up" |
-| | A / D / S / R | — | the sweep's shape (like the volume envelope, but on the cutoff) |
 | **Envelope** | Attack | 0–2 s | fade-in time on key press |
 | | Decay | 0–2 s | fall to the sustain level |
 | | Sustain | 0–1 | held level while a key is down |

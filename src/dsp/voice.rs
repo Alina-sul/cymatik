@@ -33,10 +33,6 @@ pub struct VoiceParams {
     pub cutoff_hz: f32,
     pub resonance: f32,
     pub adsr: AdsrParams,
-    /// Per-note filter-cutoff envelope: how far it sweeps the cutoff, in octaves
-    /// (0 = off), plus its own ADSR shape.
-    pub filter_env_amount: f32,
-    pub filter_env: AdsrParams,
     /// Waveshaper drive amount (0 = clean).
     pub drive: f32,
     pub delay_time: f32,
@@ -60,13 +56,6 @@ impl Default for VoiceParams {
             cutoff_hz: config::DEFAULT_CUTOFF_HZ,
             resonance: config::DEFAULT_RESONANCE,
             adsr: AdsrParams::default(),
-            filter_env_amount: config::DEFAULT_FILTER_ENV_AMOUNT,
-            filter_env: AdsrParams {
-                attack: config::DEFAULT_FILTER_ENV_ATTACK_S,
-                decay: config::DEFAULT_FILTER_ENV_DECAY_S,
-                sustain: config::DEFAULT_FILTER_ENV_SUSTAIN,
-                release: config::DEFAULT_FILTER_ENV_RELEASE_S,
-            },
             drive: config::DEFAULT_DRIVE,
             delay_time: config::DEFAULT_DELAY_TIME_S,
             delay_feedback: config::DEFAULT_DELAY_FEEDBACK,
@@ -84,8 +73,6 @@ pub struct Voice {
     osc: Osc,
     noise: Noise,
     env: Adsr,
-    /// Dedicated envelope that sweeps the filter cutoff.
-    filter_env: Adsr,
     filter: Biquad,
     lfo: Lfo,
     delay: Delay,
@@ -104,7 +91,6 @@ impl Voice {
             osc: Osc::new(sample_rate),
             noise: Noise::new(0x2545_f491),
             env: Adsr::new(sample_rate),
-            filter_env: Adsr::new(sample_rate),
             filter: Biquad::new(sample_rate),
             lfo: Lfo::new(sample_rate),
             delay: Delay::new(sample_rate),
@@ -130,13 +116,11 @@ impl Voice {
     /// legato retrigger, and the attack ramp already shapes the transient.
     pub fn note_on(&mut self) {
         self.env.note_on();
-        self.filter_env.note_on();
     }
 
-    /// Releases the current note (both envelopes enter their release stage).
+    /// Releases the current note (enters the envelope's release stage).
     pub fn note_off(&mut self) {
         self.env.note_off(&self.params.adsr);
-        self.filter_env.note_off(&self.params.filter_env);
     }
 
     /// True while the voice's envelope is producing sound. (A delay tail can
@@ -169,19 +153,11 @@ impl Voice {
         let noise = self.noise.tick() * self.noise_level.tick(p.noise_level);
         let mixed = osc + noise;
 
-        // Cutoff modulation (in octaves): the per-note filter envelope plus, if
-        // routed here, the LFO. The envelope always ticks so it stays gated with
-        // the note. When either contributes, recompute the filter coefficients
-        // this sample; otherwise the block coefficients from `set_params` hold.
-        let env_octaves = p.filter_env_amount * self.filter_env.tick(&p.filter_env);
-        let lfo_octaves = if p.lfo_target == LfoTarget::Filter {
-            lfo * p.lfo_depth * config::LFO_FILTER_OCTAVES
-        } else {
-            0.0
-        };
-        let mod_octaves = env_octaves + lfo_octaves;
-        if mod_octaves != 0.0 {
-            let cutoff = p.cutoff_hz * 2.0f32.powf(mod_octaves);
+        // Cutoff modulation (in octaves): the LFO, when routed to the filter.
+        // Recompute the coefficients this sample only while it contributes;
+        // otherwise the block coefficients from `set_params` hold.
+        if p.lfo_target == LfoTarget::Filter {
+            let cutoff = p.cutoff_hz * 2.0f32.powf(lfo * p.lfo_depth * config::LFO_FILTER_OCTAVES);
             self.filter.set(p.filter_type, cutoff, p.resonance);
         }
         let filtered = self.filter.process(mixed);

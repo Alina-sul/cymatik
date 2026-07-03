@@ -4,5 +4,8 @@
 # Local Claude working notes (plan/memory) — not part of the source
 /.claude
 
+# Saved color mappings (personal, written by the color-map editor)
+/cymatik-colors.txt
+
 # macOS
 .DS_Store

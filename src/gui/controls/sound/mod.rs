@@ -15,12 +15,22 @@ mod oscillator;
 use super::knob::knob;
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
+use crate::dsp::voice::VoiceParams;
 use crate::params::Params;
 use eframe::egui;
 
 /// Draws all sound controls, mutating `params` (and the drone `hold` flag).
 pub(super) fn ui(ui: &mut egui::Ui, params: &mut Params, hold: &mut bool) {
     egui::ScrollArea::vertical().show(ui, |ui| {
+        // Reset every sound parameter to its default.
+        if ui
+            .button("↺ Reset controls")
+            .on_hover_text("Reset all sound controls to their defaults.")
+            .clicked()
+        {
+            params.voice = VoiceParams::default();
+        }
+
         let v = &mut params.voice;
         oscillator::show(ui, v);
         filter::show(ui, v);
@@ -44,7 +54,6 @@ pub(super) fn ui(ui: &mut egui::Ui, params: &mut Params, hold: &mut bool) {
 }
 
 /// Draws the four A/D/S/R sliders for an envelope, resetting to `defaults`.
-/// Shared by the amplitude envelope and the filter envelope.
 fn adsr_knobs(ui: &mut egui::Ui, adsr: &mut AdsrParams, defaults: AdsrParams) {
     knob("Attack", &mut adsr.attack, 0.0..=config::ATTACK_MAX_S)
         .default(defaults.attack)
