@@ -103,22 +103,6 @@ pub const LFO_RATE_MAX_HZ: f32 = 20.0;
 pub const LFO_PITCH_SEMITONES: f32 = 2.0;
 pub const LFO_FILTER_OCTAVES: f32 = 2.0;
 
-// --- Filter envelope ---
-
-/// A dedicated ADSR sweeps the filter cutoff per note. `amount` is how far it
-/// pushes the cutoff, in octaves (signed: positive opens the filter on attack,
-/// negative closes it). 0 = off.
-pub const DEFAULT_FILTER_ENV_AMOUNT: f32 = 0.0;
-pub const FILTER_ENV_AMOUNT_MIN: f32 = -4.0;
-pub const FILTER_ENV_AMOUNT_MAX: f32 = 4.0;
-
-/// Default shape for the filter envelope (a punchy pluck sweep: quick open, fall
-/// back to the base cutoff).
-pub const DEFAULT_FILTER_ENV_ATTACK_S: f32 = 0.005;
-pub const DEFAULT_FILTER_ENV_DECAY_S: f32 = 0.3;
-pub const DEFAULT_FILTER_ENV_SUSTAIN: f32 = 0.0;
-pub const DEFAULT_FILTER_ENV_RELEASE_S: f32 = 0.3;
-
 // --- Looper ---
 
 /// Number of loop channels.

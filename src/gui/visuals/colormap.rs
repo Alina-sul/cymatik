@@ -23,16 +23,15 @@ pub struct ColorMapEditor {
 }
 
 impl ColorMapEditor {
-    /// Draws the editor (a collapsible section), editing `map` in place.
+    /// Draws the editor as a clear labelled section, editing `map` in place.
     pub fn ui(&mut self, ui: &mut egui::Ui, map: &mut ColorMap) {
         let accent = ui.visuals().hyperlink_color;
-        egui::CollapsingHeader::new(RichText::new("🎨 colors").color(accent))
-            .default_open(false)
-            .show(ui, |ui| {
-                self.swatches(ui, map);
-                ui.add_space(4.0);
-                self.actions(ui, map);
-            });
+        ui.horizontal(|ui| {
+            ui.strong(RichText::new("Colors").color(accent));
+            ui.weak("— click a note to recolor it");
+        });
+        self.swatches(ui, map);
+        self.actions(ui, map);
     }
 
     /// The twelve pitch-class color pickers.
