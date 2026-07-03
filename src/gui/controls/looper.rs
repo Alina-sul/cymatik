@@ -12,7 +12,12 @@ use eframe::egui::{self, Color32, RichText};
 /// Draws the looper panel. `control` is written into the params snapshot;
 /// `state` is the latest display state from the audio thread; `sample_rate`
 /// converts loop lengths to seconds.
-pub fn ui(ui: &mut egui::Ui, control: &mut LooperControl, state: &LooperState, sample_rate: f32) {
+pub(super) fn ui(
+    ui: &mut egui::Ui,
+    control: &mut LooperControl,
+    state: &LooperState,
+    sample_rate: f32,
+) {
     let accent = ui.visuals().hyperlink_color;
     ui.horizontal(|ui| {
         ui.label(RichText::new("Looper").strong().color(accent));

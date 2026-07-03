@@ -1,12 +1,9 @@
-//! The control panel: every implemented parameter as a slider (with an editable
-//! numeric field, accent-filled track, tooltip, and double-click-to-reset) plus
-//! selectors, grouped by module.
-//!
-//! Sliders are built with the [`knob`] builder: `knob(label, value, range)` then
-//! chain only the options that differ from the defaults (decimals 2, no suffix,
-//! linear), and finish with `.show(ui)`. Adding a parameter is one `knob(...)`
-//! call here, one field in `VoiceParams`, and one wire in `Voice`.
+//! The sound control groups: every implemented voice parameter as a slider (via
+//! the [`knob`](super::knob::knob) builder), grouped by module, plus the drone
+//! toggle. Adding a parameter is one `knob(...)` call here, one field in
+//! `VoiceParams`, and one wire in `Voice`.
 
+use super::knob::{group, knob};
 use crate::dsp::config::{self, ENV_PRESETS};
 use crate::dsp::env::AdsrParams;
 use crate::dsp::filter::FilterType;
@@ -14,84 +11,10 @@ use crate::dsp::lfo::LfoTarget;
 use crate::dsp::osc::Waveform;
 use crate::dsp::voice::VoiceParams;
 use crate::params::Params;
-use eframe::egui::{self, RichText};
-use std::ops::RangeInclusive;
+use eframe::egui;
 
-/// A slider builder. Start with [`knob`], chain the non-default options, then
-/// call [`Knob::show`].
-struct Knob<'a> {
-    label: &'a str,
-    value: &'a mut f32,
-    range: RangeInclusive<f32>,
-    default: f32,
-    decimals: usize,
-    suffix: &'a str,
-    log: bool,
-    hint: &'a str,
-}
-
-/// Starts a slider for `value` over `range`. Defaults: reset-to-range-start,
-/// 2 decimals, no suffix, linear, no tooltip — override via the chain methods.
-fn knob<'a>(label: &'a str, value: &'a mut f32, range: RangeInclusive<f32>) -> Knob<'a> {
-    let default = *range.start();
-    Knob {
-        label,
-        value,
-        range,
-        default,
-        decimals: 2,
-        suffix: "",
-        log: false,
-        hint: "",
-    }
-}
-
-impl<'a> Knob<'a> {
-    /// Value restored on a double-click of the slider.
-    fn default(mut self, default: f32) -> Self {
-        self.default = default;
-        self
-    }
-
-    fn decimals(mut self, decimals: usize) -> Self {
-        self.decimals = decimals;
-        self
-    }
-
-    fn suffix(mut self, suffix: &'a str) -> Self {
-        self.suffix = suffix;
-        self
-    }
-
-    /// Log scale, for frequency-like ranges spanning many octaves.
-    fn log(mut self) -> Self {
-        self.log = true;
-        self
-    }
-
-    fn hint(mut self, hint: &'a str) -> Self {
-        self.hint = hint;
-        self
-    }
-
-    /// Draws the slider: accent-filled track, tooltip, double-click-to-reset.
-    fn show(self, ui: &mut egui::Ui) {
-        let mut slider = egui::Slider::new(self.value, self.range)
-            .text(self.label)
-            .suffix(self.suffix)
-            .max_decimals(self.decimals)
-            .trailing_fill(true);
-        if self.log {
-            slider = slider.logarithmic(true);
-        }
-        if ui.add(slider).on_hover_text(self.hint).double_clicked() {
-            *self.value = self.default;
-        }
-    }
-}
-
-/// Draws all controls, mutating `params` (and the drone `hold` flag) in place.
-pub fn ui(ui: &mut egui::Ui, params: &mut Params, hold: &mut bool) {
+/// Draws all sound controls, mutating `params` (and the drone `hold` flag).
+pub(super) fn ui(ui: &mut egui::Ui, params: &mut Params, hold: &mut bool) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         voice_controls(ui, &mut params.voice);
 
@@ -289,18 +212,6 @@ fn filter_env_defaults() -> AdsrParams {
         sustain: config::DEFAULT_FILTER_ENV_SUSTAIN,
         release: config::DEFAULT_FILTER_ENV_RELEASE_S,
     }
-}
-
-/// A titled group box with an accent-colored header.
-fn group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
-    ui.add_space(4.0);
-    ui.group(|ui| {
-        ui.set_width(ui.available_width());
-        let accent = ui.visuals().hyperlink_color;
-        ui.label(RichText::new(title).strong().color(accent));
-        ui.add_space(2.0);
-        add(ui);
-    });
 }
 
 fn waveform_selector(ui: &mut egui::Ui, waveform: &mut Waveform) {

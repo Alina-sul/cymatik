@@ -5,8 +5,6 @@
 
 mod app;
 mod controls;
-mod keyboard;
-mod looper;
 mod style;
 mod visuals;
 

@@ -5,11 +5,11 @@
 //! math panel fill the left column, while the playing keys and controls stack in
 //! the right column.
 
+use super::controls::{self, keyboard};
 use super::style::{self, Theme};
 use super::visuals::math_panel::MathPanelState;
 use super::visuals::scope::ScopeMode;
 use super::visuals::{self, ViewData, ViewMode};
-use super::{controls, keyboard, looper};
 use crate::dsp::config;
 use crate::dsp::pitch::note_name;
 use crate::looper::LooperState;
@@ -122,27 +122,16 @@ impl CymatikApp {
         );
     }
 
-    /// Right column: the looper, the playing keys, then the controls. Returns the
-    /// piano note held by the pointer this frame, if any.
+    /// Right column: the looper, the playing keys, then the sound controls.
+    /// Returns the piano note held by the pointer this frame, if any.
     fn draw_right(&mut self, ui: &mut egui::Ui) -> Option<u8> {
-        looper::ui(
+        controls::right_column(
             ui,
-            &mut self.params.looper,
+            &mut self.params,
+            &mut self.hold,
             &self.looper_state,
             self.sample_rate,
-        );
-        ui.add_space(6.0);
-        ui.separator();
-
-        ui.strong("keys");
-        ui.monospace("lower  Z S X D C V G B H N J M");
-        ui.monospace("upper  Q W E R T Y U");
-        ui.add_space(6.0);
-        let mouse_note = keyboard::piano(ui);
-        ui.add_space(6.0);
-        ui.separator();
-        controls::ui(ui, &mut self.params, &mut self.hold);
-        mouse_note
+        )
     }
 }
 

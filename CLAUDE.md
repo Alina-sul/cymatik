@@ -37,9 +37,12 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
 - `src/scope_buffer.rs` — audio→GUI sample ring (`ringbuf`) feeding the scope/spectrum.
 - `src/looper.rs` — audio-thread `Looper` + `LooperControl` (GUI→audio) / `LooperState`
   (audio→GUI) snapshots; loop buffers allocated at construction, RT-safe process path.
-- `src/gui/` — egui/eframe app, grouped by responsibility:
+- `src/gui/` — egui/eframe app, grouped by responsibility (left column = `visuals/`, right
+  column = `controls/`, chrome = `style/`):
   - `app.rs` + `mod.rs` — the App (layout orchestration) and `run()`.
-  - `controls.rs` · `keyboard.rs` — the play/tweak inputs (sliders; computer keyboard + piano).
+  - `controls/` — the right column: `mod.rs` (`right_column()` orchestration) + `knob.rs`
+    (slider builder + `group`) + `sound.rs` (voice-parameter groups) + `keyboard.rs`
+    (computer keys + on-screen piano) + `looper.rs` (the mixer).
   - `style/` — `mod.rs` (dark/light theme) + `fonts.rs` (bundled fonts).
   - `visuals/` — `mod.rs` (view-mode toggle + left-column layout) + `scope.rs` (oscilloscope/
     spectrum) + `math_panel.rs` (feature vector + formulas).
