@@ -14,7 +14,7 @@ pub mod oklab;
 
 use crate::dsp::config;
 use crate::dsp::pitch::hz_to_midi;
-use crate::measure::Features;
+use crate::measure::{Features, db_to_unit};
 use oklab::{Rgb, oklch, with_lightness_scale};
 use std::path::Path;
 
@@ -63,7 +63,7 @@ impl ColorMap {
     /// The dominant display color for a feature vector: the fundamental picks the
     /// swatch, the RMS level sets the brightness.
     pub fn color_for(&self, f: &Features) -> Rgb {
-        self.color_for_freq(f.freq_hz, level_to_brightness(f.rms_db))
+        self.color_for_freq(f.freq_hz, db_to_unit(f.rms_db))
     }
 
     /// Serializes the swatches as twelve `#RRGGBB` lines.
@@ -109,15 +109,12 @@ impl ColorMap {
     }
 }
 
-/// Maps a dBFS level to a brightness in `[0, 1]` (floor → 0, 0 dB → 1).
-fn level_to_brightness(db: f32) -> f32 {
-    ((db - config::DB_FLOOR) / -config::DB_FLOOR).clamp(0.0, 1.0)
-}
-
 /// Parses a `#RRGGBB` string into an [`Rgb`].
 fn parse_hex(s: &str) -> Result<Rgb, String> {
     let hex = s.strip_prefix('#').unwrap_or(s);
-    if hex.len() != 6 {
+    // Require ASCII before byte-slicing below — a multi-byte char in a 6-byte
+    // line would otherwise slice mid-`char` and panic.
+    if hex.len() != 6 || !hex.is_ascii() {
         return Err(format!("invalid color `{s}`"));
     }
     let byte = |i: usize| {

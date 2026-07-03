@@ -32,6 +32,11 @@ pub fn linear_to_db(amplitude: f32) -> f32 {
     (20.0 * amplitude.log10()).max(config::DB_FLOOR)
 }
 
+/// Normalizes a dBFS level to `[0, 1]` ([`config::DB_FLOOR`] → 0, 0 dB → 1).
+pub fn db_to_unit(db: f32) -> f32 {
+    ((db - config::DB_FLOOR) / -config::DB_FLOOR).clamp(0.0, 1.0)
+}
+
 /// Root-mean-square of a sample window.
 pub fn rms(samples: &[f32]) -> f32 {
     if samples.is_empty() {

@@ -86,4 +86,6 @@ fn hex_save_load_roundtrips() {
 fn from_hex_rejects_bad_input() {
     assert!(ColorMap::from_hex("#FFFFFF").is_err()); // too few
     assert!(ColorMap::from_hex("not a color\n".repeat(12).as_str()).is_err());
+    // A 6-byte line with a multi-byte char must error, not panic on a mid-char slice.
+    assert!(ColorMap::from_hex("a£bcd\n".repeat(12).as_str()).is_err());
 }

@@ -4,7 +4,7 @@
 use crate::colormap::ColorMap;
 use crate::colormap::oklab::Rgb;
 use crate::dsp::config;
-use crate::measure::linear_to_db;
+use crate::measure::{db_to_unit, linear_to_db};
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
 /// Converts a colormap [`Rgb`] to an egui color.
@@ -95,15 +95,12 @@ fn draw_spectrum(
     let log_min = SPECTRUM_MIN_HZ.ln();
     let log_span = (SPECTRUM_MAX_HZ.ln() - log_min).max(f32::EPSILON);
 
-    // Normalize a bin's dB magnitude to `[0, 1]` (floor → 0, 0 dB → 1).
-    let level = |db: f32| ((db - config::DB_FLOOR) / -config::DB_FLOOR).clamp(0.0, 1.0);
-
     for (bin, &mag) in spectrum.iter().enumerate().skip(1) {
         let freq = bin as f32 * bin_hz;
         if !(SPECTRUM_MIN_HZ..=SPECTRUM_MAX_HZ).contains(&freq) {
             continue;
         }
-        let t = level(linear_to_db(mag));
+        let t = db_to_unit(linear_to_db(mag));
         let x = rect.left() + (freq.ln() - log_min) / log_span * rect.width();
         let top = rect.bottom() - t * rect.height();
         let color = to_color32(colormap.color_for_freq(freq, t));

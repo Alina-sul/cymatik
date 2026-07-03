@@ -1,15 +1,11 @@
 //! The color-map editor: twelve editable pitch-class swatches, plus save / load
 //! / reset. Editing a swatch instantly recolors the spectrum.
 
+use crate::colormap::ColorMap;
 use crate::colormap::oklab::Rgb;
-use crate::colormap::{ColorMap, PITCH_CLASSES};
+use crate::dsp::pitch::NOTE_NAMES;
 use eframe::egui::{self, RichText};
 use std::path::PathBuf;
-
-/// Note name per pitch class (0 = C).
-const NOTE_NAMES: [&str; PITCH_CLASSES] = [
-    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-];
 
 /// The file a personal mapping is saved to / loaded from.
 fn colormap_path() -> PathBuf {
