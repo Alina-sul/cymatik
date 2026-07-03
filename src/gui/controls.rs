@@ -141,6 +141,79 @@ fn voice_controls(ui: &mut egui::Ui, v: &mut VoiceParams) {
         );
     });
 
+    group(ui, "Filter Env", |ui| {
+        knob(
+            ui,
+            Knob {
+                label: "Amount",
+                value: &mut v.filter_env_amount,
+                min: config::FILTER_ENV_AMOUNT_MIN,
+                max: config::FILTER_ENV_AMOUNT_MAX,
+                default: config::DEFAULT_FILTER_ENV_AMOUNT,
+                decimals: 2,
+                suffix: " oct",
+                log: false,
+                hint: "How far the envelope sweeps the cutoff (± octaves; 0 = off).",
+            },
+        );
+        knob(
+            ui,
+            Knob {
+                label: "Attack",
+                value: &mut v.filter_env.attack,
+                min: 0.0,
+                max: config::ATTACK_MAX_S,
+                default: config::DEFAULT_FILTER_ENV_ATTACK_S,
+                decimals: 3,
+                suffix: " s",
+                log: false,
+                hint: "Filter-envelope attack.",
+            },
+        );
+        knob(
+            ui,
+            Knob {
+                label: "Decay",
+                value: &mut v.filter_env.decay,
+                min: 0.0,
+                max: config::DECAY_MAX_S,
+                default: config::DEFAULT_FILTER_ENV_DECAY_S,
+                decimals: 3,
+                suffix: " s",
+                log: false,
+                hint: "Filter-envelope decay to its sustain level.",
+            },
+        );
+        knob(
+            ui,
+            Knob {
+                label: "Sustain",
+                value: &mut v.filter_env.sustain,
+                min: 0.0,
+                max: 1.0,
+                default: config::DEFAULT_FILTER_ENV_SUSTAIN,
+                decimals: 2,
+                suffix: "",
+                log: false,
+                hint: "Filter-envelope held level while a key is down.",
+            },
+        );
+        knob(
+            ui,
+            Knob {
+                label: "Release",
+                value: &mut v.filter_env.release,
+                min: 0.0,
+                max: config::RELEASE_MAX_S,
+                default: config::DEFAULT_FILTER_ENV_RELEASE_S,
+                decimals: 3,
+                suffix: " s",
+                log: false,
+                hint: "Filter-envelope release after note-off.",
+            },
+        );
+    });
+
     group(ui, "Envelope", |ui| {
         knob(
             ui,

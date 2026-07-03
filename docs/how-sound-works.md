@@ -166,6 +166,23 @@ Best way to feel it: hold a bright saw note, set the filter to low-pass, and
 slowly sweep the cutoff up and down. That "wah" is the sound of subtractive
 synthesis.
 
+### Filter envelope — the automatic sweep
+
+Doing that sweep by hand on every note would be impossible, so the filter has its
+**own dedicated envelope** (the "Filter Env" group) that sweeps the cutoff
+automatically each time you press a key. It's the single most characteristic
+subtractive-synth sound — the *pluck that opens up bright and quickly closes*.
+
+- **Amount** — how far (and which way) it moves the cutoff, in **octaves**.
+  Positive opens the filter on attack; negative closes it. **0 = off.**
+- **Attack / Decay / Sustain / Release** — the sweep's shape, exactly like the
+  volume envelope below, but applied to the cutoff instead of the volume.
+
+Try: low-pass, **Cutoff** low, **Filter Env Amount ~+3 oct**, a quick decay,
+sustain 0. Now every note *snaps open then darkens* on its own. (The LFO's Filter
+target does a *repeating* sweep; this envelope does a *once-per-note* sweep — they
+can run together.)
+
 ---
 
 ## 7. Envelope (ADSR) — how a note evolves over time
