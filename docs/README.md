@@ -19,6 +19,8 @@ like "brightness," "harmonics," or "cutoff" actually mean.
 
 ## Where to start
 
+- **[quickstart.md](quickstart.md)** — run it, play a note, and a one-glance map
+  of every control. Start here, then keep it open as a cheat sheet.
 - **[how-sound-works.md](how-sound-works.md)** — the synthesizer side. What sound
   is, how a computer makes it, and what every control on the right does.
 - **[how-visuals-work.md](how-visuals-work.md)** — the microscope side. The

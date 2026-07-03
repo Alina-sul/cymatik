@@ -77,6 +77,27 @@ Now each stage in detail.
 The **oscillator** is the sound source. It produces a shape that repeats over and
 over; how many times it repeats per second is the pitch.
 
+The four waveforms, one cycle each (the middle line is silence; up = pushing the
+speaker out, down = pulling it in):
+
+```
+ sine — smooth          triangle — peaks
+      __                    /\        /\
+     /  \      /\          /  \      /  \
+  --/----\----/--       --/----\----/----\--
+          \__/               \  /      \  /
+                              \/        \/
+
+ saw — ramp + drop       square — flat high/low
+    /|   /|   /|            __        __
+   / |  / |  / |           |  |      |  |
+  /--|-/--|-/--|-        --|  |------|  |--
+     |/   |/   |/              |____|  |____
+```
+
+The smoother the shape, the "purer"/mellower it sounds; the sharper the corners,
+the brighter/buzzier (sharp corners = lots of high frequencies).
+
 - **Waveform** — the *shape* of one repetition. Same pitch, same loudness, but a
   different waveform sounds different — that difference is called **timbre** (tone
   color). cymatik has four classic shapes:
@@ -145,7 +166,20 @@ synthesis.
 
 A real instrument doesn't just switch on and off — a piano note *strikes* and
 *fades*, a violin *swells*. The **envelope** shapes the note's volume from the
-moment you press a key to after you release it. It has four stages, **A-D-S-R**:
+moment you press a key to after you release it. It has four stages, **A-D-S-R**
+(volume on the vertical axis, time going right):
+
+```
+ vol
+  1 |      /\
+    |     /  \
+sus |----/----\--------------\
+    |   /      '----________'  \
+    |  /       (sustain: held)   \
+  0 |_/___________________________\____ time
+       |  A  | D |      S        | R |
+       ^key press                ^key release
+```
 
 - **Attack** — time to fade *in* to full volume after you press the key. Short
   attack = percussive/immediate (piano, pluck). Long attack = a slow swell (pad).
