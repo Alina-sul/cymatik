@@ -35,9 +35,12 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
 - `src/measure.rs` — FFT + feature vector (freq, RMS/peak dB, centroid); GUI-side, allocates
   (so it lives at the crate root, not in the RT-pure `dsp/`).
 - `src/scope_buffer.rs` — audio→GUI sample ring (`ringbuf`) feeding the scope/spectrum.
-- `src/gui/` — egui/eframe app (`app`), control panel (`controls`), keyboard + on-screen
-  piano (`keyboard`), scope/spectrum (`scope`), math/formula panel (`math_panel`), view toggle
-  (`view`), fonts, dark/light theme (`theme`).
+- `src/gui/` — egui/eframe app, grouped by responsibility:
+  - `app.rs` + `mod.rs` — the App (layout orchestration) and `run()`.
+  - `controls.rs` · `keyboard.rs` — the play/tweak inputs (sliders; computer keyboard + piano).
+  - `style/` — `mod.rs` (dark/light theme) + `fonts.rs` (bundled fonts).
+  - `visuals/` — `mod.rs` (view-mode toggle + left-column layout) + `scope.rs` (oscilloscope/
+    spectrum) + `math_panel.rs` (feature vector + formulas).
 - `tests/` — one integration-test file per DSP primitive, plus `measure`.
 
 ## Hard constraints (non-negotiable)

@@ -1,10 +1,13 @@
 //! View modes and the visualization area (left column): the 2D scope/spectrum
 //! and math panel (Phase 3), with the 3D viewport still a placeholder (Phase 7).
 
-use super::math_panel::{self, MathPanelState};
-use super::scope::{self, ScopeMode};
+pub mod math_panel;
+pub mod scope;
+
 use crate::measure::Features;
 use eframe::egui::{self, Color32, Vec2};
+use math_panel::MathPanelState;
+use scope::ScopeMode;
 
 /// Which visualization fills the left column.
 #[derive(Clone, Copy, PartialEq, Eq)]

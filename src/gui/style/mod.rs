@@ -1,4 +1,6 @@
-//! Dark / light theme tokens, minimalist with a single warm accent.
+//! Appearance: dark / light theme tokens (here) and bundled fonts (`fonts`).
+
+pub mod fonts;
 
 use eframe::egui::{self, Color32, Visuals};
 

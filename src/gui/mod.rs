@@ -5,12 +5,9 @@
 
 mod app;
 mod controls;
-mod fonts;
 mod keyboard;
-mod math_panel;
-mod scope;
-mod theme;
-mod view;
+mod style;
+mod visuals;
 
 use crate::audio;
 use crate::params::Params;
@@ -33,7 +30,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         "cymatik",
         options,
         Box::new(move |cc| {
-            fonts::install(&cc.egui_ctx);
+            style::fonts::install(&cc.egui_ctx);
             Ok(Box::new(app))
         }),
     )

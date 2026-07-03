@@ -5,11 +5,11 @@
 //! math panel fill the left column, while the playing keys and controls stack in
 //! the right column.
 
-use super::math_panel::MathPanelState;
-use super::scope::ScopeMode;
-use super::theme::Theme;
-use super::view::{self, ViewData, ViewMode};
-use super::{controls, keyboard, theme};
+use super::style::{self, Theme};
+use super::visuals::math_panel::MathPanelState;
+use super::visuals::scope::ScopeMode;
+use super::visuals::{self, ViewData, ViewMode};
+use super::{controls, keyboard};
 use crate::dsp::config;
 use crate::dsp::pitch::note_name;
 use crate::measure::{Analyzer, Features};
@@ -93,7 +93,7 @@ impl CymatikApp {
 
     /// Left column: the view toggle, scope/spectrum, and the math panel.
     fn draw_left(&mut self, ui: &mut egui::Ui, accent: Color32) {
-        view::toggle(ui, &mut self.view_mode);
+        visuals::toggle(ui, &mut self.view_mode);
         ui.separator();
         let data = ViewData {
             waveform: &self.scope_window,
@@ -101,7 +101,7 @@ impl CymatikApp {
             features: &self.features,
             sample_rate: self.sample_rate,
         };
-        view::views_and_math(
+        visuals::views_and_math(
             ui,
             self.view_mode,
             &mut self.scope_mode,
@@ -132,7 +132,7 @@ impl eframe::App for CymatikApp {
 
         // Apply the theme only when it changes, not every frame.
         if self.applied_theme != Some(self.theme) {
-            theme::apply(&ctx, self.theme);
+            style::apply(&ctx, self.theme);
             self.applied_theme = Some(self.theme);
         }
 
