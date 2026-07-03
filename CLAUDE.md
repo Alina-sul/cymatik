@@ -42,6 +42,9 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
   - `visuals/` — `mod.rs` (view-mode toggle + left-column layout) + `scope.rs` (oscilloscope/
     spectrum) + `math_panel.rs` (feature vector + formulas).
 - `tests/` — one integration-test file per DSP primitive, plus `measure`.
+- `docs/` — plain-language **concept guides** (no code): how the sound works, how the
+  visuals/measurements work, and a glossary. Written for zero assumed background; keep them in
+  sync as features land.
 
 ## Hard constraints (non-negotiable)
 
