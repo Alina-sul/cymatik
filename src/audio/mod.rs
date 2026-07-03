@@ -10,13 +10,18 @@
 mod stream;
 
 use crate::params::Params;
+use crate::scope_buffer::SampleProducer;
 use cpal::traits::{DeviceTrait, HostTrait};
 use triple_buffer::Output;
 
-/// Opens the default output device and starts the synth stream, consuming the
-/// receiving end of the parameter `triple_buffer`. The returned stream must be
-/// kept alive by the caller; dropping it stops audio.
-pub fn start(params_rx: Output<Params>) -> Result<cpal::Stream, Box<dyn std::error::Error>> {
+/// Opens the default output device and starts the synth stream. Consumes the
+/// receiving end of the parameter `triple_buffer` and the producer end of the
+/// audio→GUI sample ring. Returns the running stream (keep it alive; dropping it
+/// stops audio) and the device sample rate in Hz.
+pub fn start(
+    params_rx: Output<Params>,
+    scope_tx: SampleProducer,
+) -> Result<(cpal::Stream, f32), Box<dyn std::error::Error>> {
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -28,9 +33,15 @@ pub fn start(params_rx: Output<Params>) -> Result<cpal::Stream, Box<dyn std::err
 
     // Dispatch on the device's native sample format.
     match config.sample_format() {
-        cpal::SampleFormat::F32 => stream::build::<f32>(&device, config.into(), params_rx),
-        cpal::SampleFormat::I16 => stream::build::<i16>(&device, config.into(), params_rx),
-        cpal::SampleFormat::U16 => stream::build::<u16>(&device, config.into(), params_rx),
+        cpal::SampleFormat::F32 => {
+            stream::build::<f32>(&device, config.into(), params_rx, scope_tx)
+        }
+        cpal::SampleFormat::I16 => {
+            stream::build::<i16>(&device, config.into(), params_rx, scope_tx)
+        }
+        cpal::SampleFormat::U16 => {
+            stream::build::<u16>(&device, config.into(), params_rx, scope_tx)
+        }
         other => Err(format!("unsupported sample format: {other:?}").into()),
     }
 }

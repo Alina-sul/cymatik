@@ -32,9 +32,16 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
   `smooth`) + `config.rs` (tweakable base sound constants); see `src/dsp/README.md`.
 - `src/audio/` — cpal device setup (`mod.rs`) + the real-time render callback (`stream.rs`).
 - `src/params.rs` — the `Params` snapshot sent GUI → audio via `triple_buffer`.
-- `src/gui/` — egui/eframe app (`app`), control panel (`controls`), keyboard + on-screen
-  piano (`keyboard`), dark/light theme (`theme`).
-- `tests/` — one integration-test file per DSP primitive.
+- `src/measure.rs` — FFT + feature vector (freq, RMS/peak dB, centroid); GUI-side, allocates
+  (so it lives at the crate root, not in the RT-pure `dsp/`).
+- `src/scope_buffer.rs` — audio→GUI sample ring (`ringbuf`) feeding the scope/spectrum.
+- `src/gui/` — egui/eframe app, grouped by responsibility:
+  - `app.rs` + `mod.rs` — the App (layout orchestration) and `run()`.
+  - `controls.rs` · `keyboard.rs` — the play/tweak inputs (sliders; computer keyboard + piano).
+  - `style/` — `mod.rs` (dark/light theme) + `fonts.rs` (bundled fonts).
+  - `visuals/` — `mod.rs` (view-mode toggle + left-column layout) + `scope.rs` (oscilloscope/
+    spectrum) + `math_panel.rs` (feature vector + formulas).
+- `tests/` — one integration-test file per DSP primitive, plus `measure`.
 
 ## Hard constraints (non-negotiable)
 
@@ -68,7 +75,8 @@ moving on.
 
 - **Phase 0 (skeleton) — done.** cpal output open; clean A440 sine. (PR #1)
 - **Phase 1 (primitives) — done.** Hand-written `dsp/`, library+bin split, tests/, CI. (PR #2)
-- **Phase 2 (GUI) — in progress.** `eframe`/`egui` app: every implemented §6 control as a
-  slider+number grouped by module, dark/light theme, computer-keyboard + on-screen piano with
-  real note on/off, `triple_buffer` param transport, click-free amplitude smoothing. Next:
-  Phase 3 (oscilloscope + spectrum + live feature vector + formula panel).
+- **Phase 2 (GUI) — done.** egui app, controls, keyboard + piano, theme, pink-purple accent,
+  renamed to cymatik. (PR #3)
+- **Phase 3 (display & measurement) — in progress.** Audio→GUI sample ring (`ringbuf`),
+  `measure` (rustfft feature vector), oscilloscope + log-frequency spectrum with a wave/spectrum
+  toggle, live math/formula panel. Next: Phase 4 (drive + delay + LFO).

@@ -1,21 +1,21 @@
-//! The eframe application: lays out the panels and publishes the parameter
-//! snapshot to the audio thread each frame.
+//! The eframe application: lays out the panels, runs the per-frame analysis,
+//! and publishes the parameter snapshot to the audio thread.
 //!
 //! Layout: a top title bar, then a split central area — the visualizations and
 //! math panel fill the left column, while the playing keys and controls stack in
 //! the right column.
 
-use super::theme::Theme;
-use super::view::ViewMode;
-use super::{controls, keyboard, theme, view};
-use crate::dsp::pitch::hz_to_midi;
+use super::style::{self, Theme};
+use super::visuals::math_panel::MathPanelState;
+use super::visuals::scope::ScopeMode;
+use super::visuals::{self, ViewData, ViewMode};
+use super::{controls, keyboard};
+use crate::dsp::config;
+use crate::dsp::pitch::note_name;
+use crate::measure::{Analyzer, Features};
 use crate::params::Params;
-use eframe::egui::{self, RichText};
-
-/// Note names for the status readout.
-const NOTE_NAMES: [&str; 12] = [
-    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-];
+use crate::scope_buffer::ScopeBuffer;
+use eframe::egui::{self, Color32, RichText};
 
 /// The cymatik GUI application.
 pub struct CymatikApp {
@@ -29,16 +29,35 @@ pub struct CymatikApp {
     /// The theme last applied to the egui context; `None` forces a first apply.
     applied_theme: Option<Theme>,
     view_mode: ViewMode,
+    scope_mode: ScopeMode,
+    math: MathPanelState,
     /// Drone toggle: keeps the gate open with no key held.
     hold: bool,
     keyboard_state: keyboard::KeyboardState,
     /// Piano note held by the pointer on the previous frame (for trigger edges).
     prev_mouse_note: Option<u8>,
+
+    // --- Analysis (Phase 3) ---
+    /// Rolling window of recent output samples from the audio thread.
+    scope_buf: ScopeBuffer,
+    analyzer: Analyzer,
+    sample_rate: f32,
+    /// Latest feature vector, recomputed each frame.
+    features: Features,
+    /// Reused per-frame windows (oscilloscope samples / FFT input).
+    scope_window: Vec<f32>,
+    analysis_window: Vec<f32>,
 }
 
 impl CymatikApp {
-    /// Creates the app with the parameter producer and the live audio stream.
-    pub fn new(params_tx: triple_buffer::Input<Params>, stream: cpal::Stream) -> Self {
+    /// Creates the app with the parameter producer, the live audio stream, the
+    /// audio→GUI sample buffer, and the device sample rate.
+    pub fn new(
+        params_tx: triple_buffer::Input<Params>,
+        stream: cpal::Stream,
+        scope_buf: ScopeBuffer,
+        sample_rate: f32,
+    ) -> Self {
         Self {
             params_tx,
             _stream: stream,
@@ -46,22 +65,55 @@ impl CymatikApp {
             theme: Theme::Dark,
             applied_theme: None,
             view_mode: ViewMode::TwoD,
+            scope_mode: ScopeMode::Wave,
+            math: MathPanelState::default(),
             hold: false,
             keyboard_state: keyboard::KeyboardState::default(),
             prev_mouse_note: None,
+            scope_buf,
+            analyzer: Analyzer::default(),
+            sample_rate,
+            features: Features::default(),
+            scope_window: Vec::with_capacity(config::SCOPE_LEN),
+            analysis_window: Vec::with_capacity(config::FFT_SIZE),
         }
     }
 
-    /// Left column: the view toggle, visualizations, and the math panel.
-    fn left_column(&mut self, ui: &mut egui::Ui) {
-        view::toggle(ui, &mut self.view_mode);
+    /// Drains the audio→GUI ring and recomputes the feature vector + windows.
+    fn analyze(&mut self) {
+        self.scope_buf.pump();
+        self.scope_buf
+            .recent(config::SCOPE_LEN, &mut self.scope_window);
+        self.scope_buf
+            .recent(config::FFT_SIZE, &mut self.analysis_window);
+        self.features = self
+            .analyzer
+            .analyze(&self.analysis_window, self.sample_rate);
+    }
+
+    /// Left column: the view toggle, scope/spectrum, and the math panel.
+    fn draw_left(&mut self, ui: &mut egui::Ui, accent: Color32) {
+        visuals::toggle(ui, &mut self.view_mode);
         ui.separator();
-        view::views_and_math(ui, self.view_mode);
+        let data = ViewData {
+            waveform: &self.scope_window,
+            spectrum: self.analyzer.spectrum(),
+            features: &self.features,
+            sample_rate: self.sample_rate,
+        };
+        visuals::views_and_math(
+            ui,
+            self.view_mode,
+            &mut self.scope_mode,
+            &mut self.math,
+            &data,
+            accent,
+        );
     }
 
     /// Right column: the playing keys then the controls. Returns the piano note
     /// held by the pointer this frame, if any.
-    fn right_column(&mut self, ui: &mut egui::Ui) -> Option<u8> {
+    fn draw_right(&mut self, ui: &mut egui::Ui) -> Option<u8> {
         ui.strong("keys");
         ui.monospace("lower  Z S X D C V G B H N J M");
         ui.monospace("upper  Q W E R T Y U");
@@ -76,14 +128,16 @@ impl CymatikApp {
 
 impl eframe::App for CymatikApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // Owned context handle so we can read input / set visuals while drawing.
         let ctx = ui.ctx().clone();
 
         // Apply the theme only when it changes, not every frame.
         if self.applied_theme != Some(self.theme) {
-            theme::apply(&ctx, self.theme);
+            style::apply(&ctx, self.theme);
             self.applied_theme = Some(self.theme);
         }
+
+        // Pull the latest audio samples and recompute the feature vector.
+        self.analyze();
 
         // Computer-keyboard play (also bumps the trigger on fresh presses).
         keyboard::process_key_events(&ctx, &mut self.params, &mut self.keyboard_state);
@@ -107,12 +161,13 @@ impl eframe::App for CymatikApp {
                 .resizable(true)
                 .default_size(380.0)
                 .show(ui, |ui| {
-                    mouse_note = self.right_column(ui);
+                    mouse_note = self.draw_right(ui);
                 });
 
             // Left: visualizations + math panel fill the remaining space.
             egui::CentralPanel::default().show(ui, |ui| {
-                self.left_column(ui);
+                let accent = ui.visuals().hyperlink_color;
+                self.draw_left(ui, accent);
             });
         });
 
@@ -127,7 +182,7 @@ impl eframe::App for CymatikApp {
         // Publish the latest snapshot for the audio thread.
         self.params_tx.write(self.params);
 
-        // Keep frames flowing so held notes / pointer state stay live.
+        // Keep frames flowing so the scope animates and held notes stay live.
         ctx.request_repaint();
     }
 }
@@ -136,9 +191,7 @@ impl eframe::App for CymatikApp {
 /// gate state.
 fn status_strip(ui: &mut egui::Ui, params: &Params) {
     let hz = params.voice.freq_hz;
-    let midi = hz_to_midi(hz).round() as i32;
-    let note = NOTE_NAMES[midi.rem_euclid(12) as usize];
-    let octave = midi.div_euclid(12) - 1;
+    let (note, octave) = note_name(hz);
     ui.monospace(format!("{note}{octave:<2} {hz:>5.0} Hz"));
 
     let (dot, color) = if params.gate {

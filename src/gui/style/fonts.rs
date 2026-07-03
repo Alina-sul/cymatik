@@ -4,8 +4,8 @@
 use eframe::egui::{self, FontData, FontDefinitions, FontFamily};
 use std::sync::Arc;
 
-const FIRA_CODE: &[u8] = include_bytes!("../../assets/fonts/FiraCode-Regular.ttf");
-const SHARE_TECH_MONO: &[u8] = include_bytes!("../../assets/fonts/ShareTechMono-Regular.ttf");
+const FIRA_CODE: &[u8] = include_bytes!("../../../assets/fonts/FiraCode-Regular.ttf");
+const SHARE_TECH_MONO: &[u8] = include_bytes!("../../../assets/fonts/ShareTechMono-Regular.ttf");
 
 /// Installs the bundled fonts as the primary proportional and monospace
 /// families (keeping egui's defaults as fallbacks). Call once at startup.
