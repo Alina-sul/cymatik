@@ -38,11 +38,6 @@ impl Delay {
         }
     }
 
-    /// Clears the delay buffer (e.g. to silence a lingering tail).
-    pub fn reset(&mut self) {
-        self.buffer.iter_mut().for_each(|s| *s = 0.0);
-    }
-
     /// Processes one sample. `time_s` is the delay time, `feedback` (0–0.9) how
     /// much of the echo is fed back, and `mix` (0–1) the dry/wet balance.
     pub fn process(&mut self, input: f32, time_s: f32, feedback: f32, mix: f32) -> f32 {
