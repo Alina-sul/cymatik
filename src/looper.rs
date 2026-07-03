@@ -8,6 +8,7 @@
 //! construction; nothing here allocates or locks in the per-sample path.
 
 use crate::dsp::config;
+use crate::edge::Edge;
 
 /// Number of loop channels.
 pub const SLOTS: usize = config::LOOPER_SLOTS;
@@ -79,8 +80,8 @@ struct Slot {
     playing: bool,
     mute: bool,
     volume: f32,
-    last_play_version: u64,
-    last_delete_version: u64,
+    play_edge: Edge,
+    delete_edge: Edge,
 }
 
 impl Slot {
@@ -92,8 +93,8 @@ impl Slot {
             playing: false,
             mute: false,
             volume: config::DEFAULT_LOOP_VOLUME,
-            last_play_version: 0,
-            last_delete_version: 0,
+            play_edge: Edge::default(),
+            delete_edge: Edge::default(),
         }
     }
 
@@ -111,7 +112,7 @@ pub struct Looper {
     /// Which slot is currently recording, and its write position.
     recording: Option<usize>,
     rec_pos: usize,
-    last_record_version: u64,
+    record_edge: Edge,
 }
 
 impl Looper {
@@ -124,15 +125,14 @@ impl Looper {
             max_len,
             recording: None,
             rec_pos: 0,
-            last_record_version: 0,
+            record_edge: Edge::default(),
         }
     }
 
     /// Applies the latest control snapshot. Call once per audio block, before the
     /// per-sample `process` loop.
     pub fn apply_control(&mut self, control: &LooperControl) {
-        if control.record_version != self.last_record_version {
-            self.last_record_version = control.record_version;
+        if self.record_edge.fired(control.record_version) {
             self.toggle_record();
         }
 
@@ -141,16 +141,12 @@ impl Looper {
             self.slots[i].mute = sc.mute;
             self.slots[i].volume = sc.volume;
 
-            if sc.play_version != self.slots[i].last_play_version {
-                self.slots[i].last_play_version = sc.play_version;
-                if self.slots[i].len > 0 {
-                    self.slots[i].playing = !self.slots[i].playing;
-                    self.slots[i].head = 0;
-                }
+            if self.slots[i].play_edge.fired(sc.play_version) && self.slots[i].len > 0 {
+                self.slots[i].playing = !self.slots[i].playing;
+                self.slots[i].head = 0;
             }
 
-            if sc.delete_version != self.slots[i].last_delete_version {
-                self.slots[i].last_delete_version = sc.delete_version;
+            if self.slots[i].delete_edge.fired(sc.delete_version) {
                 if self.recording == Some(i) {
                     self.recording = None;
                 }

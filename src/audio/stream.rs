@@ -1,6 +1,7 @@
 //! Builds the cpal output stream and renders the voice in the audio callback.
 
 use crate::dsp::voice::Voice;
+use crate::edge::Edge;
 use crate::looper::{Looper, LooperState};
 use crate::params::Params;
 use crate::scope_buffer::SampleProducer;
@@ -33,7 +34,7 @@ where
     let mut voice = Voice::new(sample_rate);
     let mut looper = Looper::new(sample_rate);
     // Audio-thread-local play state, edge-detected against the snapshot.
-    let mut last_trigger: u64 = 0;
+    let mut trigger_edge = Edge::default();
     let mut gate_open = false;
 
     let err_fn = |err| eprintln!("audio stream error: {err}");
@@ -50,13 +51,11 @@ where
             // if the gate is actually open this snapshot. A key tapped and
             // released within one GUI frame bumps the trigger with the gate
             // already closed; retriggering then would attack and immediately
-            // release in the same block (a blip), so we swallow it instead.
-            if params.trigger != last_trigger {
-                last_trigger = params.trigger;
-                if params.gate {
-                    voice.note_on();
-                    gate_open = true;
-                }
+            // release in the same block (a blip). `fired` still consumes the
+            // edge (it's the left operand), so that stale bump is swallowed.
+            if trigger_edge.fired(params.trigger) && params.gate {
+                voice.note_on();
+                gate_open = true;
             }
             // Falling gate edge: release the note.
             if gate_open && !params.gate {

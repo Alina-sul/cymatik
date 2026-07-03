@@ -9,6 +9,7 @@
 
 pub mod audio;
 pub mod dsp;
+pub mod edge;
 pub mod gui;
 pub mod looper;
 pub mod measure;
