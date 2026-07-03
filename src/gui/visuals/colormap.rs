@@ -23,13 +23,10 @@ pub struct ColorMapEditor {
 }
 
 impl ColorMapEditor {
-    /// Draws the editor as a clear labelled section, editing `map` in place.
+    /// Draws the editor contents (shown inside the top-bar "Colors" window),
+    /// editing `map` in place.
     pub fn ui(&mut self, ui: &mut egui::Ui, map: &mut ColorMap) {
-        let accent = ui.visuals().hyperlink_color;
-        ui.horizontal(|ui| {
-            ui.strong(RichText::new("Colors").color(accent));
-            ui.weak("— click a note to recolor it");
-        });
+        ui.weak("Click a note's swatch to recolor it. Notes an octave apart share a color.");
         self.swatches(ui, map);
         self.actions(ui, map);
     }

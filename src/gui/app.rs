@@ -59,6 +59,8 @@ pub struct CymatikApp {
     // --- Color map (Phase 6) ---
     colormap: ColorMap,
     cmap_editor: ColorMapEditor,
+    /// Whether the color editor window is open (toggled from the top bar).
+    show_colors: bool,
 }
 
 impl CymatikApp {
@@ -93,6 +95,7 @@ impl CymatikApp {
             looper_state: LooperState::default(),
             colormap: ColorMap::default(),
             cmap_editor: ColorMapEditor::default(),
+            show_colors: false,
         }
     }
 
@@ -110,10 +113,9 @@ impl CymatikApp {
         self.looper_state = *self.looper_state_rx.read();
     }
 
-    /// Left column: the view toggle, color editor, scope/spectrum, and math panel.
+    /// Left column: the view toggle, scope/spectrum, and math panel.
     fn draw_left(&mut self, ui: &mut egui::Ui, accent: Color32) {
         visuals::toggle(ui, &mut self.view_mode);
-        self.cmap_editor.ui(ui, &mut self.colormap);
         ui.separator();
         let data = ViewData {
             waveform: &self.scope_window,
@@ -171,6 +173,13 @@ impl eframe::App for CymatikApp {
                     if ui.button(self.theme.toggle_label()).clicked() {
                         self.theme = self.theme.toggled();
                     }
+                    if ui
+                        .selectable_label(self.show_colors, "🎨 colors")
+                        .on_hover_text("Show / hide the color-map editor")
+                        .clicked()
+                    {
+                        self.show_colors = !self.show_colors;
+                    }
                 });
             });
             ui.separator();
@@ -189,6 +198,17 @@ impl eframe::App for CymatikApp {
                 self.draw_left(ui, accent);
             });
         });
+
+        // Floating color-map editor, shown when toggled from the top bar. The
+        // window's own close button keeps `show_colors` in sync.
+        let mut open = self.show_colors;
+        egui::Window::new("🎨 Colors")
+            .open(&mut open)
+            .resizable(false)
+            .show(&ctx, |ui| {
+                self.cmap_editor.ui(ui, &mut self.colormap);
+            });
+        self.show_colors = open;
 
         keyboard::apply_play_state(
             &mut self.params,
