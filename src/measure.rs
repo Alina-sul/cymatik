@@ -137,18 +137,19 @@ impl Analyzer {
         let start = samples.len() - take;
         let time = &samples[start..];
 
-        // Idle fast path: skip the O(n log n) FFT on a silent window and leave the
-        // spectrum zeroed. The GUI repaints continuously and the audio thread
-        // feeds silence when idle, so this avoids grinding the transform over
-        // zeros every frame. Report the dB levels at the floor (not 0 dB, which
-        // would read as full scale).
-        let level = rms(time);
-        if level <= 0.0 {
+        // Silence gate: below an inaudible level, skip the O(n log n) FFT and
+        // freeze the frequency/centroid readouts (they would otherwise pick a
+        // random spectral bin every frame on near-silent residue — a jittering
+        // readout). Loudness is still reported truthfully. This also avoids
+        // grinding the transform over silence while the GUI repaints.
+        let rms_db = linear_to_db(rms(time));
+        let peak_db = linear_to_db(peak(time));
+        if rms_db <= config::ANALYSIS_SILENCE_DB {
             self.spectrum.iter_mut().for_each(|m| *m = 0.0);
             return Features {
                 freq_hz: 0.0,
-                rms_db: config::DB_FLOOR,
-                peak_db: config::DB_FLOOR,
+                rms_db,
+                peak_db,
                 centroid_hz: 0.0,
             };
         }
@@ -179,8 +180,8 @@ impl Analyzer {
         let bin_hz = sample_rate / n as f32;
         Features {
             freq_hz: dominant_frequency(&self.spectrum, bin_hz),
-            rms_db: linear_to_db(level),
-            peak_db: linear_to_db(peak(time)),
+            rms_db,
+            peak_db,
             centroid_hz: spectral_centroid(&self.spectrum, bin_hz),
         }
     }

@@ -155,6 +155,11 @@ pub const SAMPLE_RING_CAPACITY: usize = 8192;
 /// Floor for dB readouts and the spectrum display; quieter values clamp here.
 pub const DB_FLOOR: f32 = -100.0;
 
+/// Below this RMS level (dBFS) the analysis treats the input as silent: it skips
+/// the FFT and freezes the frequency/centroid readouts, which would otherwise
+/// jitter meaninglessly on near-silent (denormal / decaying) residue.
+pub const ANALYSIS_SILENCE_DB: f32 = -70.0;
+
 // --- Pitch ---
 
 /// Reference pitch: MIDI note [`A4_MIDI`] is tuned to [`A4_HZ`].
