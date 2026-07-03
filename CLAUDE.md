@@ -41,8 +41,10 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
   column = `controls/`, chrome = `style/`):
   - `app.rs` + `mod.rs` — the App (layout orchestration) and `run()`.
   - `controls/` — the right column: `mod.rs` (`right_column()` orchestration) + `knob.rs`
-    (slider builder + `group`) + `sound.rs` (voice-parameter groups) + `keyboard.rs`
-    (computer keys + on-screen piano) + `looper.rs` (the mixer).
+    (slider builder + `group`) + `keyboard.rs` (computer keys + piano) + `looper.rs` (mixer) +
+    `sound/` (the control panel split per section: `oscillator`, `filter`, `envelope`,
+    `effects`, `modulation`, `mixer`, with `mod.rs` hosting the drone toggle + shared
+    `adsr_knobs`).
   - `style/` — `mod.rs` (dark/light theme) + `fonts.rs` (bundled fonts).
   - `visuals/` — `mod.rs` (view-mode toggle + left-column layout) + `scope.rs` (oscilloscope/
     spectrum) + `math_panel.rs` (feature vector + formulas).
