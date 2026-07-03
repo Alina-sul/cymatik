@@ -15,16 +15,19 @@ from the real-time audio callback.
 | `noise.rs` | White noise from an xorshift32 PRNG (no `rand`). | `Noise` |
 | `env.rs` | Gated ADSR amplitude envelope, linear segments, live-adjustable times. | `Adsr`, `AdsrParams` |
 | `filter.rs` | RBJ-cookbook biquad (low/high/band-pass), Direct Form II Transposed, cutoff + resonance. | `Biquad`, `FilterType` |
-| `voice.rs` | One monophonic voice: `osc + noise → filter → ADSR amp`, with detune and smoothed amplitude params. | `Voice`, `VoiceParams` |
-| `pitch.rs` | Pitch conversions shared with the GUI/input layer. | `midi_to_hz`, `cents_to_ratio` |
+| `fx.rs` | Waveshaper drive (soft-clip) + a delay line with feedback and mix. | `drive`, `Delay` |
+| `lfo.rs` | Low-frequency oscillator + routing target (pitch/filter/amp). | `Lfo`, `LfoTarget` |
+| `voice.rs` | One monophonic voice: `osc + noise → filter → drive → ADSR → tremolo → master → delay`, with LFO routing and smoothed amplitude params. | `Voice`, `VoiceParams` |
+| `pitch.rs` | Pitch conversions shared with the GUI/input layer. | `midi_to_hz`, `cents_to_ratio`, `note_name` |
 | `smooth.rs` | One-pole parameter smoother (click-free slider changes). | `Smoother` |
 
 ## Signal flow (one voice)
 
 ```
 osc ──┐
-      ├─► mix ─► filter ─► × ADSR ─► × master ─► out
+      ├─► mix ─► filter ─► drive ─► × ADSR ─► × trem ─► × master ─► delay ─► out
 noise ┘
+lfo ──────► routed to: pitch / filter cutoff / amplitude (trem)
 ```
 
 Control parameters arrive as a plain `VoiceParams` snapshot via
@@ -46,5 +49,4 @@ with `cargo test`.
 
 ## Roadmap (later phases)
 
-`lfo` (modulation routing), `fx` (waveshaper drive + delay), and band-limiting
-(PolyBLEP) for the saw/square waveforms.
+Band-limiting (PolyBLEP) for the saw/square waveforms to reduce aliasing.

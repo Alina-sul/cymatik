@@ -60,9 +60,10 @@ where
                 gate_open = false;
             }
 
-            // Fast path: gate closed and envelope fully decayed → silent. Still
-            // feed silence to the scope so it flatlines rather than freezing.
-            if !gate_open && !voice.is_active() {
+            // Fast path: gate closed, envelope decayed, and the delay is dry
+            // (mix 0 → no wet tail to hear) → silent. Feed silence to the scope
+            // so it flatlines rather than freezing.
+            if !gate_open && !voice.is_active() && params.voice.delay_mix == 0.0 {
                 output.fill(T::from_sample(0.0f32));
                 for _ in 0..output.len() / channels {
                     let _ = scope_tx.try_push(0.0);
