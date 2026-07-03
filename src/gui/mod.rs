@@ -5,11 +5,11 @@
 
 mod app;
 mod controls;
-mod keyboard;
 mod style;
 mod visuals;
 
 use crate::audio;
+use crate::looper::LooperState;
 use crate::params::Params;
 use crate::scope_buffer;
 
@@ -17,10 +17,11 @@ use crate::scope_buffer;
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (params_tx, params_rx) = triple_buffer::triple_buffer(&Params::default());
     let (scope_tx, scope_buf) = scope_buffer::channel();
+    let (looper_state_tx, looper_state_rx) = triple_buffer::triple_buffer(&LooperState::default());
 
     // Start audio first; the GUI then owns the stream to keep it alive.
-    let (stream, sample_rate) = audio::start(params_rx, scope_tx)?;
-    let app = app::CymatikApp::new(params_tx, stream, scope_buf, sample_rate);
+    let (stream, sample_rate) = audio::start(params_rx, scope_tx, looper_state_tx)?;
+    let app = app::CymatikApp::new(params_tx, stream, scope_buf, sample_rate, looper_state_rx);
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]),

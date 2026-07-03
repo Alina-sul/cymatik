@@ -87,3 +87,16 @@ fn analyzer_reports_floor_on_silence() {
     // The spectrum is zeroed on the idle path.
     assert!(analyzer.spectrum().iter().all(|&m| m == 0.0));
 }
+
+#[test]
+fn analyzer_freezes_readout_below_the_silence_gate() {
+    // A very quiet tone (~-83 dBFS) is below the analysis silence gate: the
+    // frequency/centroid readouts are frozen at 0 rather than jittering on the
+    // near-silent noise floor. (Loudness is still reported.)
+    let mut analyzer = Analyzer::default();
+    let quiet: Vec<f32> = sine(440.0, 4_096).iter().map(|s| s * 1e-4).collect();
+    let f = analyzer.analyze(&quiet, SR);
+    assert_eq!(f.freq_hz, 0.0, "freq should freeze below the gate");
+    assert_eq!(f.centroid_hz, 0.0, "centroid should freeze below the gate");
+    assert!(f.rms_db < -70.0, "loudness still reported: {}", f.rms_db);
+}

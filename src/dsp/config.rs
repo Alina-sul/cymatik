@@ -119,6 +119,17 @@ pub const DEFAULT_FILTER_ENV_DECAY_S: f32 = 0.3;
 pub const DEFAULT_FILTER_ENV_SUSTAIN: f32 = 0.0;
 pub const DEFAULT_FILTER_ENV_RELEASE_S: f32 = 0.3;
 
+// --- Looper ---
+
+/// Number of loop channels.
+pub const LOOPER_SLOTS: usize = 4;
+
+/// Maximum length of one loop (seconds); buffers are sized for this.
+pub const LOOP_MAX_SECONDS: f32 = 12.0;
+
+/// Default per-loop playback volume (0–1).
+pub const DEFAULT_LOOP_VOLUME: f32 = 0.8;
+
 // --- Master ---
 
 /// Default master output level (0–1).
@@ -143,6 +154,11 @@ pub const SAMPLE_RING_CAPACITY: usize = 8192;
 
 /// Floor for dB readouts and the spectrum display; quieter values clamp here.
 pub const DB_FLOOR: f32 = -100.0;
+
+/// Below this RMS level (dBFS) the analysis treats the input as silent: it skips
+/// the FFT and freezes the frequency/centroid readouts, which would otherwise
+/// jitter meaninglessly on near-silent (denormal / decaying) residue.
+pub const ANALYSIS_SILENCE_DB: f32 = -70.0;
 
 // --- Pitch ---
 

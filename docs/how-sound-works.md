@@ -263,6 +263,22 @@ open a bit — that's the classic hands-free filter sweep.
 **Master** is the final overall volume, applied near the end (before the delay).
 It doesn't change the *tone*, just the loudness of the finished result.
 
+## 12. Looper — record and layer
+
+The **Looper** (top of the right column) records the live output into loop
+channels and plays them back underneath what you play, so you can build up layers
+by yourself.
+
+- **● rec** — click to start recording the live sound into the next free channel;
+  click again (**● stop**) to close the loop, which then plays on repeat.
+- Each channel has: **▶ / ⏸** (play or stop it), a **volume** slider, **M**
+  (mute), and **🗑** (delete). A channel shows its length in seconds.
+
+The loops are summed *under* the live synth, so you can record a chord, start it
+looping, then play a melody over the top — and record *that* into another
+channel. There are 4 channels; each loop is independent (they don't force each
+other to the same length). Saving loops to disk as audio files comes later.
+
 ---
 
 ## 9. Click-free changes (a small but important detail)
