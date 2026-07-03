@@ -171,7 +171,28 @@ and it genuinely differs between people (especially synesthetes). So:
 
 This same mapping will later drive the 3D visuals and more.
 
-## 7. A guided experiment
+## 7. The 3D view — cymatics
+
+The **3D** (and **both**) view toggle shows a **cymatics** visualization — the
+thing the app is named for. **Cymatics** is the study of *visible sound*: when you
+vibrate a plate, standing waves form lines where the plate doesn't move, and sand
+sprinkled on top collects along those lines into geometric **Chladni figures**.
+
+cymatik computes those figures live on the GPU (a small shader) and drives them
+with your sound:
+
+- The **pattern's complexity** grows with pitch and brightness — higher, brighter
+  notes make finer, busier figures.
+- The **glow** follows loudness — bright when you play, faint at rest.
+- The **color** comes from your color map (the current note's swatch), so the
+  whole thing is tinted by the sound-to-color mapping too.
+
+It reacts in real time and slowly evolves while a note is held. (This runs on the
+graphics card and never touches the audio, so it can't cause glitches.) If your
+system can't provide the GPU backend, the panel says so and the 2D views still
+work.
+
+## 8. A guided experiment
 
 Hold one saw note and do this slowly, watching the left side each step:
 

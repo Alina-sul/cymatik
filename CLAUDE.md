@@ -50,7 +50,8 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
     `adsr_knobs`).
   - `style/` — `mod.rs` (dark/light theme) + `fonts.rs` (bundled fonts).
   - `visuals/` — `mod.rs` (view-mode toggle + left-column layout) + `scope.rs` (oscilloscope/
-    spectrum) + `math_panel.rs` (feature vector + formulas).
+    spectrum) + `math_panel.rs` (feature vector + formulas) + `colormap.rs` (color editor) +
+    `render3d/` (wgpu cymatics viewport + `cymatics.wgsl`).
 - `tests/` — one integration-test file per DSP primitive, plus `measure`.
 - `docs/` — plain-language **concept guides** (no code): how the sound works, how the
   visuals/measurements work, and a glossary. Written for zero assumed background; keep them in
@@ -96,6 +97,9 @@ moving on.
   envelope, and a knob-builder controls refactor. (PR #6)
 - **Phase 5 (looper) — done.** `looper` (audio-thread `Looper` + snapshots), mixer UI,
   summed under the live synth; plus an `Edge` edge-detector cleanup. (PR #7)
-- **Phase 6 (color map) — in progress.** `colormap` (OKLab/OKLCh color math + editable
-  12-swatch pitch-class map, hex save/load), spectrum colored per-frequency by the map,
-  `gui/visuals/colormap` editor. Next: Phase 7 (3D + cymatics).
+- **Phase 6 (color map) — done.** `colormap` (OKLab math + editable 12-swatch map),
+  spectrum colored per-frequency, top-bar color editor. (PR #8)
+- **Phase 7 (3D + cymatics) — in progress.** Raw wgpu/WGSL cymatics (Chladni standing-wave)
+  viewport via `egui_wgpu::CallbackTrait` (`gui/visuals/render3d` + `cymatics.wgsl`), driven by
+  the feature vector + colored by the color map, wired into the 2D/3D/both toggle. eframe now
+  uses the Wgpu renderer. Next: Phase 8 (reverse view — draw→sound).

@@ -1,11 +1,15 @@
-//! View modes and the visualization area (left column): the 2D scope/spectrum
-//! and math panel (Phase 3), with the 3D viewport still a placeholder (Phase 7).
+//! View modes and the visualization area (left column): the 2D scope/spectrum,
+//! the wgpu 3D cymatics viewport (`render3d`), and the math panel — with a
+//! `2D / 3D / both` toggle.
 
 pub mod colormap;
 pub mod math_panel;
+pub mod render3d;
 pub mod scope;
 
 use crate::colormap::ColorMap;
+use crate::colormap::oklab::Rgb;
+use crate::dsp::config;
 use crate::measure::Features;
 use eframe::egui::{self, Color32, Vec2};
 use math_panel::MathPanelState;
@@ -26,6 +30,10 @@ pub struct ViewData<'a> {
     pub features: &'a Features,
     pub sample_rate: f32,
     pub colormap: &'a ColorMap,
+    /// Animation clock (seconds) for the 3D view.
+    pub time: f32,
+    /// Whether the wgpu 3D viewport is available (else a placeholder is shown).
+    pub has_3d: bool,
 }
 
 /// The `2D / 3D / Both` view-mode toggle row.
@@ -55,7 +63,11 @@ pub fn views_and_math(
     let total = ui.available_height();
     let views_h = ((total - 12.0) * 0.68).max(80.0);
 
-    // Shared by the TwoD and Both arms so the scope call site stays single.
+    // The dominant color + loudness driving the 3D view.
+    let color = view_color(data);
+    let rms01 = ((data.features.rms_db - config::DB_FLOOR) / -config::DB_FLOOR).clamp(0.0, 1.0);
+
+    // Shared closures so each call site stays single across the match arms.
     let draw_scope = |ui: &mut egui::Ui| {
         scope::draw(
             ui,
@@ -67,14 +79,28 @@ pub fn views_and_math(
             data.colormap,
         );
     };
+    let draw_3d = |ui: &mut egui::Ui| {
+        if data.has_3d {
+            render3d::paint(
+                ui,
+                data.time,
+                data.features.freq_hz,
+                rms01,
+                data.features.centroid_hz,
+                color,
+            );
+        } else {
+            placeholder(ui, views_h, "3D — needs the wgpu backend", "unavailable");
+        }
+    };
 
     match view_mode {
         ViewMode::TwoD => sized(ui, views_h, draw_scope),
-        ViewMode::ThreeD => placeholder(ui, views_h, "3D — generative view", "Phase 7"),
+        ViewMode::ThreeD => sized(ui, views_h, draw_3d),
         ViewMode::Both => {
             ui.columns(2, |cols| {
                 sized(&mut cols[0], views_h, draw_scope);
-                placeholder(&mut cols[1], views_h, "3D — generative", "Phase 7");
+                sized(&mut cols[1], views_h, draw_3d);
             });
         }
     }
@@ -92,6 +118,17 @@ pub fn views_and_math(
                 math_panel::ui(ui, math, data.features, data.sample_rate);
             });
     });
+}
+
+/// The dominant color for the 3D view: the fundamental's swatch at full
+/// brightness, or a neutral tint when there's no pitch (silence).
+fn view_color(data: &ViewData) -> [f32; 3] {
+    let rgb = if data.features.freq_hz > 0.0 {
+        data.colormap.color_for_freq(data.features.freq_hz, 1.0)
+    } else {
+        Rgb::new(0.55, 0.55, 0.70)
+    };
+    [rgb.r, rgb.g, rgb.b]
 }
 
 /// Runs `add` inside a fixed-height, full-width sub-UI.

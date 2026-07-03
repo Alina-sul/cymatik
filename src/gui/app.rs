@@ -61,6 +61,12 @@ pub struct CymatikApp {
     cmap_editor: ColorMapEditor,
     /// Whether the color editor window is open (toggled from the top bar).
     show_colors: bool,
+
+    // --- 3D (Phase 7) ---
+    /// Whether the wgpu 3D viewport is available.
+    has_3d: bool,
+    /// Wall clock for animating the 3D visualization.
+    start_time: std::time::Instant,
 }
 
 impl CymatikApp {
@@ -72,6 +78,7 @@ impl CymatikApp {
         scope_buf: ScopeBuffer,
         sample_rate: f32,
         looper_state_rx: triple_buffer::Output<LooperState>,
+        has_3d: bool,
     ) -> Self {
         Self {
             params_tx,
@@ -96,6 +103,8 @@ impl CymatikApp {
             colormap: ColorMap::default(),
             cmap_editor: ColorMapEditor::default(),
             show_colors: false,
+            has_3d,
+            start_time: std::time::Instant::now(),
         }
     }
 
@@ -123,6 +132,8 @@ impl CymatikApp {
             features: &self.features,
             sample_rate: self.sample_rate,
             colormap: &self.colormap,
+            time: self.start_time.elapsed().as_secs_f32(),
+            has_3d: self.has_3d,
         };
         visuals::views_and_math(
             ui,

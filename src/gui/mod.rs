@@ -21,10 +21,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Start audio first; the GUI then owns the stream to keep it alive.
     let (stream, sample_rate) = audio::start(params_rx, scope_tx, looper_state_tx)?;
-    let app = app::CymatikApp::new(params_tx, stream, scope_buf, sample_rate, looper_state_rx);
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]),
+        // The 3D viewport (Phase 7) renders through egui's wgpu pass.
+        renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
     eframe::run_native(
@@ -32,6 +33,22 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         options,
         Box::new(move |cc| {
             style::fonts::install(&cc.egui_ctx);
+            // Build the 3D pipeline when the wgpu backend is available.
+            let has_3d = match cc.wgpu_render_state.as_ref() {
+                Some(render_state) => {
+                    visuals::render3d::init(render_state);
+                    true
+                }
+                None => false,
+            };
+            let app = app::CymatikApp::new(
+                params_tx,
+                stream,
+                scope_buf,
+                sample_rate,
+                looper_state_rx,
+                has_3d,
+            );
             Ok(Box::new(app))
         }),
     )
