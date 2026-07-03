@@ -5,6 +5,7 @@
 
 use crate::dsp::config::{self, ENV_PRESETS};
 use crate::dsp::filter::FilterType;
+use crate::dsp::lfo::LfoTarget;
 use crate::dsp::osc::Waveform;
 use crate::dsp::voice::VoiceParams;
 use crate::params::Params;
@@ -207,6 +208,100 @@ fn voice_controls(ui: &mut egui::Ui, v: &mut VoiceParams) {
         });
     });
 
+    group(ui, "Drive", |ui| {
+        knob(
+            ui,
+            Knob {
+                label: "Amount",
+                value: &mut v.drive,
+                min: 0.0,
+                max: 1.0,
+                default: config::DEFAULT_DRIVE,
+                decimals: 2,
+                suffix: "",
+                log: false,
+                hint: "Waveshaper drive — adds harmonics/distortion (0 = clean).",
+            },
+        );
+    });
+
+    group(ui, "Delay", |ui| {
+        knob(
+            ui,
+            Knob {
+                label: "Time",
+                value: &mut v.delay_time,
+                min: config::DELAY_TIME_MIN_S,
+                max: config::DELAY_TIME_MAX_S,
+                default: config::DEFAULT_DELAY_TIME_S,
+                decimals: 3,
+                suffix: " s",
+                log: false,
+                hint: "Delay time between echoes.",
+            },
+        );
+        knob(
+            ui,
+            Knob {
+                label: "Feedback",
+                value: &mut v.delay_feedback,
+                min: 0.0,
+                max: config::DELAY_FEEDBACK_MAX,
+                default: config::DEFAULT_DELAY_FEEDBACK,
+                decimals: 2,
+                suffix: "",
+                log: false,
+                hint: "How much of each echo feeds back — more = longer tail.",
+            },
+        );
+        knob(
+            ui,
+            Knob {
+                label: "Mix",
+                value: &mut v.delay_mix,
+                min: config::LEVEL_MIN,
+                max: config::LEVEL_MAX,
+                default: config::DEFAULT_DELAY_MIX,
+                decimals: 2,
+                suffix: "",
+                log: false,
+                hint: "Dry/wet balance (0 = no delay heard).",
+            },
+        );
+    });
+
+    group(ui, "LFO", |ui| {
+        lfo_target_selector(ui, &mut v.lfo_target);
+        knob(
+            ui,
+            Knob {
+                label: "Rate",
+                value: &mut v.lfo_rate,
+                min: config::LFO_RATE_MIN_HZ,
+                max: config::LFO_RATE_MAX_HZ,
+                default: config::DEFAULT_LFO_RATE_HZ,
+                decimals: 2,
+                suffix: " Hz",
+                log: true,
+                hint: "How fast the LFO oscillates.",
+            },
+        );
+        knob(
+            ui,
+            Knob {
+                label: "Depth",
+                value: &mut v.lfo_depth,
+                min: 0.0,
+                max: 1.0,
+                default: config::DEFAULT_LFO_DEPTH,
+                decimals: 2,
+                suffix: "",
+                log: false,
+                hint: "How strongly the LFO modulates its target.",
+            },
+        );
+    });
+
     group(ui, "Master", |ui| {
         knob(
             ui,
@@ -277,6 +372,20 @@ fn filter_selector(ui: &mut egui::Ui, filter_type: &mut FilterType) {
             (FilterType::Band, "Band"),
         ] {
             ui.selectable_value(filter_type, f, label);
+        }
+    });
+}
+
+fn lfo_target_selector(ui: &mut egui::Ui, target: &mut LfoTarget) {
+    ui.horizontal(|ui| {
+        ui.label("Target");
+        for (t, label) in [
+            (LfoTarget::Off, "Off"),
+            (LfoTarget::Pitch, "Pitch"),
+            (LfoTarget::Filter, "Filter"),
+            (LfoTarget::Amp, "Amp"),
+        ] {
+            ui.selectable_value(target, t, label);
         }
     });
 }

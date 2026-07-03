@@ -64,6 +64,13 @@ reset it** to its default. Drag the divider between the two columns to resize.
 | | Sustain | 0–1 | held level while a key is down |
 | | Release | 0–3 s | fade-out time after key release |
 | | Presets | pluck / pad / stab / swell | quick envelope shapes |
+| **Drive** | Amount | 0–1 | waveshaper distortion / harmonics (0 = clean) |
+| **Delay** | Time | 0–1 s | gap between echoes |
+| | Feedback | 0–0.9 | how much each echo repeats (longer tail) |
+| | Mix | 0–1 | dry/wet balance (0 = no delay heard) |
+| **LFO** | Target | off / pitch / filter / amp | what the auto-wiggle moves (vibrato / auto-wah / tremolo) |
+| | Rate | 0.1–20 Hz | how fast it wiggles |
+| | Depth | 0–1 | how strongly it modulates |
 | **Master** | Volume | 0–1 | final overall loudness |
 | — | Hold (drone) | on / off | keep sounding with no key held, to tweak hands-free |
 

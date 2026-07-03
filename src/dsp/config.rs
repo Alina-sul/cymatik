@@ -68,6 +68,41 @@ pub const ATTACK_MAX_S: f32 = 2.0;
 pub const DECAY_MAX_S: f32 = 2.0;
 pub const RELEASE_MAX_S: f32 = 3.0;
 
+// --- Drive (waveshaper) ---
+
+/// Default drive amount (0 = clean).
+pub const DEFAULT_DRIVE: f32 = 0.0;
+
+/// Pre-gain into the waveshaper at full drive (amount = 1). Higher = more
+/// distortion/harmonics.
+pub const DRIVE_MAX_GAIN: f32 = 24.0;
+
+// --- Delay ---
+
+/// Delay defaults.
+pub const DEFAULT_DELAY_TIME_S: f32 = 0.25;
+pub const DEFAULT_DELAY_FEEDBACK: f32 = 0.3;
+pub const DEFAULT_DELAY_MIX: f32 = 0.0;
+
+/// Delay parameter ranges.
+pub const DELAY_TIME_MIN_S: f32 = 0.0;
+pub const DELAY_TIME_MAX_S: f32 = 1.0;
+pub const DELAY_FEEDBACK_MAX: f32 = 0.9;
+
+// --- LFO ---
+
+/// Default LFO settings (off by default).
+pub const DEFAULT_LFO_RATE_HZ: f32 = 5.0;
+pub const DEFAULT_LFO_DEPTH: f32 = 0.5;
+
+/// LFO rate range (Hz), log-scaled in the UI.
+pub const LFO_RATE_MIN_HZ: f32 = 0.1;
+pub const LFO_RATE_MAX_HZ: f32 = 20.0;
+
+/// Modulation spans at full depth: pitch (semitones), filter cutoff (octaves).
+pub const LFO_PITCH_SEMITONES: f32 = 2.0;
+pub const LFO_FILTER_OCTAVES: f32 = 2.0;
+
 // --- Master ---
 
 /// Default master output level (0–1).

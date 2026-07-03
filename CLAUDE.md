@@ -80,6 +80,8 @@ moving on.
 - **Phase 1 (primitives) — done.** Hand-written `dsp/`, library+bin split, tests/, CI. (PR #2)
 - **Phase 2 (GUI) — done.** egui app, controls, keyboard + piano, theme, pink-purple accent,
   renamed to cymatik. (PR #3)
-- **Phase 3 (display & measurement) — in progress.** Audio→GUI sample ring (`ringbuf`),
-  `measure` (rustfft feature vector), oscilloscope + log-frequency spectrum with a wave/spectrum
-  toggle, live math/formula panel. Next: Phase 4 (drive + delay + LFO).
+- **Phase 3 (display & measurement) — done.** Audio→GUI sample ring, `measure` (rustfft),
+  scope + spectrum, read-only math panel. Plus a `docs/` concept guide. (PRs #4, #5)
+- **Phase 4 (fx + LFO) — in progress.** `dsp/fx` (waveshaper drive + delay with feedback/mix),
+  `dsp/lfo` (LFO routable to pitch/filter/amp), wired through `voice` and the controls panel.
+  Next: Phase 5 (looper).

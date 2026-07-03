@@ -51,8 +51,9 @@ stage, and comes out as the final sound.
 
 ```
  oscillator ┐
-            ├─► mix ─► filter ─► amplifier(envelope) ─► master volume ─► speakers
+            ├─ mix ─ filter ─ drive ─ amp(envelope) ─ tremolo ─ master ─ delay ─► speakers
  noise ─────┘
+ LFO ─────────────► wiggles pitch / filter cutoff / amplitude (an automatic hand)
 ```
 
 Read left to right:
@@ -60,11 +61,16 @@ Read left to right:
 1. **Oscillator** — generates the raw repeating tone (the pitch).
 2. **Noise** — optionally mixes in some hiss.
 3. **Filter** — removes/emphasizes certain frequencies (tone shaping).
-4. **Amplifier + envelope** — controls the volume *over the life of a note* (fade
+4. **Drive** — a waveshaper that adds harmonics/distortion (§8).
+5. **Amplifier + envelope** — controls the volume *over the life of a note* (fade
    in, fade out).
-5. **Master volume** — the final overall level before it leaves for the speakers.
+6. **Master volume** — the final overall level.
+7. **Delay** — echoes the finished sound (§9).
 
-The controls on the right are grouped in exactly this order. cymatik is
+Off to the side, the **LFO** (§10) is an automatic hand that slowly wiggles the
+pitch, filter, or volume for you.
+
+The controls on the right are grouped in roughly this order. cymatik is
 **monophonic** — it plays **one note at a time** (the most recent key wins). That
 keeps things simple to learn; playing chords is a deliberate non-goal for now.
 
@@ -199,11 +205,46 @@ moment — that's the "amplifier" stage in the chain.
 
 ---
 
-## 8. Master volume
+## 8. Drive — distortion / harmonics
 
-**Master** is the final overall volume, applied after everything else, right
-before the sound goes to the speakers. It doesn't change the *tone*, just the
-loudness of the finished result.
+**Drive** is a *waveshaper*: it bends the signal through a curve that flattens the
+peaks, which adds new harmonics and makes the sound grittier, warmer, or more
+aggressive. At **amount 0** it's clean (does nothing); turn it up and a smooth
+sine grows a buzzy edge — you'll see extra spikes appear in the spectrum and the
+waveform's tops get squashed flatter. It's applied right after the filter.
+
+## 9. Delay — echoes
+
+**Delay** records the sound and plays it back a moment later, creating echoes.
+
+- **Time** — the gap between echoes (up to 1 second).
+- **Feedback** — how much of each echo is fed back in to echo *again*. Low =
+  a single slap-back; high = a long repeating tail. (Capped below 1 so it always
+  fades rather than runs away.)
+- **Mix** — dry/wet balance. At **0 you hear no delay at all**; turn it up to
+  blend the echoes in.
+
+Delay sits at the very end, so it echoes the finished sound.
+
+## 10. LFO — automatic movement
+
+An **LFO** (low-frequency oscillator) is a slow wave — a few cycles per second,
+below hearing — used not as sound but as an *automatic hand* that wiggles another
+control for you. Instead of you dragging a knob back and forth, the LFO does it.
+
+- **Target** — what it wiggles: **Off**, **Pitch** (vibrato — the note wavers up
+  and down), **Filter** (an auto-wah — the cutoff sweeps), or **Amp** (tremolo —
+  the volume pulses).
+- **Rate** — how fast it wiggles (0.1–20 Hz).
+- **Depth** — how far it pushes the target (0 = none).
+
+Try Target = **Filter**, a slow Rate, high Depth, on a saw with the low-pass
+open a bit — that's the classic hands-free filter sweep.
+
+## 11. Master volume
+
+**Master** is the final overall volume, applied near the end (before the delay).
+It doesn't change the *tone*, just the loudness of the finished result.
 
 ---
 
