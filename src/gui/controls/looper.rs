@@ -6,8 +6,9 @@
 //! delete) bump a version counter; continuous values (mute, volume) are set
 //! directly.
 
+use super::super::style;
 use crate::looper::{LooperControl, LooperState};
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 
 /// Draws the looper panel. `control` is written into the params snapshot;
 /// `state` is the latest display state from the audio thread; `sample_rate`
@@ -25,7 +26,7 @@ pub(super) fn ui(
         // Record: red ● while any slot is recording.
         let recording = state.slots.iter().any(|s| s.recording);
         let (label, color) = if recording {
-            ("● stop", Color32::from_rgb(0xE0, 0x50, 0x50))
+            ("● stop", style::RECORD_RED)
         } else {
             ("● rec", ui.visuals().text_color())
         };
@@ -54,7 +55,7 @@ pub(super) fn ui(
 
             // Status text.
             let status = if slot.recording {
-                RichText::new("recording…").color(Color32::from_rgb(0xE0, 0x50, 0x50))
+                RichText::new("recording…").color(style::RECORD_RED)
             } else if !slot.used {
                 RichText::new("empty").weak()
             } else {

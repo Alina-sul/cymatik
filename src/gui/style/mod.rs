@@ -4,6 +4,9 @@ pub mod fonts;
 
 use eframe::egui::{self, Color32, Visuals};
 
+/// Recording indicator — theme-independent red (record button + status text).
+pub const RECORD_RED: Color32 = Color32::from_rgb(0xE0, 0x50, 0x50);
+
 /// The two design modes from the spec.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
