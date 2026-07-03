@@ -75,6 +75,8 @@ reset it** to its default. Drag the divider between the two columns to resize.
 | | Depth | 0–1 | how strongly it modulates |
 | **Master** | Volume | 0–1 | final overall loudness |
 | — | Hold (drone) | on / off | keep sounding with no key held, to tweak hands-free |
+| **Looper** | ● rec | — | record the live output into the next free loop (click again to stop) |
+| | ▶ / ⏸ · M · vol · 🗑 | — | per loop: play/stop, mute, volume, delete |
 
 ---
 

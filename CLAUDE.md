@@ -35,6 +35,8 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
 - `src/measure.rs` — FFT + feature vector (freq, RMS/peak dB, centroid); GUI-side, allocates
   (so it lives at the crate root, not in the RT-pure `dsp/`).
 - `src/scope_buffer.rs` — audio→GUI sample ring (`ringbuf`) feeding the scope/spectrum.
+- `src/looper.rs` — audio-thread `Looper` + `LooperControl` (GUI→audio) / `LooperState`
+  (audio→GUI) snapshots; loop buffers allocated at construction, RT-safe process path.
 - `src/gui/` — egui/eframe app, grouped by responsibility:
   - `app.rs` + `mod.rs` — the App (layout orchestration) and `run()`.
   - `controls.rs` · `keyboard.rs` — the play/tweak inputs (sliders; computer keyboard + piano).
@@ -82,6 +84,9 @@ moving on.
   renamed to cymatik. (PR #3)
 - **Phase 3 (display & measurement) — done.** Audio→GUI sample ring, `measure` (rustfft),
   scope + spectrum, read-only math panel. Plus a `docs/` concept guide. (PRs #4, #5)
-- **Phase 4 (fx + LFO) — in progress.** `dsp/fx` (waveshaper drive + delay with feedback/mix),
-  `dsp/lfo` (LFO routable to pitch/filter/amp), wired through `voice` and the controls panel.
-  Next: Phase 5 (looper).
+- **Phase 4 (fx + LFO) — done.** `dsp/fx` (drive + delay), `dsp/lfo`, a per-note filter
+  envelope, and a knob-builder controls refactor. (PR #6)
+- **Phase 5 (looper) — in progress.** `looper` (audio-thread `Looper` + `LooperControl`
+  GUI→audio and `LooperState` audio→GUI snapshots), `gui/looper` mixer (record + per-slot
+  play/mute/volume/delete), summed under the live synth. Next: WAV save/load, then Phase 6
+  (color map).

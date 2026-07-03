@@ -6,8 +6,9 @@
 //! block — wait-free, no locks, no allocation (satisfying the real-time rule).
 
 use crate::dsp::voice::VoiceParams;
+use crate::looper::LooperControl;
 
-/// A full control snapshot: the voice parameters plus the play state.
+/// A full control snapshot: the voice parameters plus the play and looper state.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Params {
     /// Sound parameters (waveform, frequency, filter, envelope, …).
@@ -17,4 +18,6 @@ pub struct Params {
     /// Incremented by the GUI on every note-on so the audio thread can retrigger
     /// the envelope even when the gate was already open (legato vs. retrigger).
     pub trigger: u64,
+    /// Looper controls (record / per-slot play / mute / volume / delete).
+    pub looper: LooperControl,
 }

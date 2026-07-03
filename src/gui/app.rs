@@ -9,9 +9,10 @@ use super::style::{self, Theme};
 use super::visuals::math_panel::MathPanelState;
 use super::visuals::scope::ScopeMode;
 use super::visuals::{self, ViewData, ViewMode};
-use super::{controls, keyboard};
+use super::{controls, keyboard, looper};
 use crate::dsp::config;
 use crate::dsp::pitch::note_name;
+use crate::looper::LooperState;
 use crate::measure::{Analyzer, Features};
 use crate::params::Params;
 use crate::scope_buffer::ScopeBuffer;
@@ -47,6 +48,11 @@ pub struct CymatikApp {
     /// Reused per-frame windows (oscilloscope samples / FFT input).
     scope_window: Vec<f32>,
     analysis_window: Vec<f32>,
+
+    // --- Looper (Phase 5) ---
+    looper_state_rx: triple_buffer::Output<LooperState>,
+    /// Latest looper display state, read each frame.
+    looper_state: LooperState,
 }
 
 impl CymatikApp {
@@ -57,6 +63,7 @@ impl CymatikApp {
         stream: cpal::Stream,
         scope_buf: ScopeBuffer,
         sample_rate: f32,
+        looper_state_rx: triple_buffer::Output<LooperState>,
     ) -> Self {
         Self {
             params_tx,
@@ -76,10 +83,13 @@ impl CymatikApp {
             features: Features::default(),
             scope_window: Vec::with_capacity(config::SCOPE_LEN),
             analysis_window: Vec::with_capacity(config::FFT_SIZE),
+            looper_state_rx,
+            looper_state: LooperState::default(),
         }
     }
 
-    /// Drains the audio→GUI ring and recomputes the feature vector + windows.
+    /// Drains the audio→GUI ring, recomputes the feature vector + windows, and
+    /// refreshes the looper display state.
     fn analyze(&mut self) {
         self.scope_buf.pump();
         self.scope_buf
@@ -89,6 +99,7 @@ impl CymatikApp {
         self.features = self
             .analyzer
             .analyze(&self.analysis_window, self.sample_rate);
+        self.looper_state = *self.looper_state_rx.read();
     }
 
     /// Left column: the view toggle, scope/spectrum, and the math panel.
@@ -111,9 +122,18 @@ impl CymatikApp {
         );
     }
 
-    /// Right column: the playing keys then the controls. Returns the piano note
-    /// held by the pointer this frame, if any.
+    /// Right column: the looper, the playing keys, then the controls. Returns the
+    /// piano note held by the pointer this frame, if any.
     fn draw_right(&mut self, ui: &mut egui::Ui) -> Option<u8> {
+        looper::ui(
+            ui,
+            &mut self.params.looper,
+            &self.looper_state,
+            self.sample_rate,
+        );
+        ui.add_space(6.0);
+        ui.separator();
+
         ui.strong("keys");
         ui.monospace("lower  Z S X D C V G B H N J M");
         ui.monospace("upper  Q W E R T Y U");

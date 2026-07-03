@@ -1,12 +1,13 @@
 //! Builds the cpal output stream and renders the voice in the audio callback.
 
 use crate::dsp::voice::Voice;
+use crate::looper::{Looper, LooperState};
 use crate::params::Params;
 use crate::scope_buffer::SampleProducer;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use ringbuf::traits::Producer;
-use triple_buffer::Output;
+use triple_buffer::{Input, Output};
 
 /// Builds the output stream for sample type `T` and starts playback. Returns the
 /// running stream (which the caller must keep alive) and the device sample rate.
@@ -15,6 +16,7 @@ pub(super) fn build<T>(
     config: cpal::StreamConfig,
     mut params_rx: Output<Params>,
     mut scope_tx: SampleProducer,
+    mut looper_state_tx: Input<LooperState>,
 ) -> Result<(cpal::Stream, f32), Box<dyn std::error::Error>>
 where
     T: SizedSample + FromSample<f32>,
@@ -29,6 +31,7 @@ where
     }
 
     let mut voice = Voice::new(sample_rate);
+    let mut looper = Looper::new(sample_rate);
     // Audio-thread-local play state, edge-detected against the snapshot.
     let mut last_trigger: u64 = 0;
     let mut gate_open = false;
@@ -41,6 +44,7 @@ where
             // Latest control snapshot from the GUI (wait-free).
             let params = *params_rx.read();
             voice.set_params(&params.voice);
+            looper.apply_control(&params.looper);
 
             // A new note-on bumps the trigger: retrigger the envelope, but only
             // if the gate is actually open this snapshot. A key tapped and
@@ -60,10 +64,13 @@ where
                 gate_open = false;
             }
 
-            // Fast path: gate closed, envelope decayed, and the delay is dry
-            // (mix 0 → no wet tail to hear) → silent. Feed silence to the scope
-            // so it flatlines rather than freezing.
-            if !gate_open && !voice.is_active() && params.voice.delay_mix == 0.0 {
+            // Publish looper display state for the GUI (wait-free).
+            looper_state_tx.write(looper.state());
+
+            // Fast path: nothing can make sound — voice silent, delay dry, and
+            // the looper idle. Feed silence to the scope so it flatlines.
+            let voice_silent = !gate_open && !voice.is_active() && params.voice.delay_mix == 0.0;
+            if voice_silent && !looper.is_active() {
                 output.fill(T::from_sample(0.0f32));
                 for _ in 0..output.len() / channels {
                     let _ = scope_tx.try_push(0.0);
@@ -72,7 +79,8 @@ where
             }
 
             for frame in output.chunks_mut(channels) {
-                let mono = voice.process();
+                // Mix the playing loops under the live voice (and record it).
+                let mono = looper.process(voice.process());
                 // Push the mono sample to the GUI scope (drop on overrun).
                 let _ = scope_tx.try_push(mono);
                 let value = T::from_sample(mono);

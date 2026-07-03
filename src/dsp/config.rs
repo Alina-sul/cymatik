@@ -119,6 +119,17 @@ pub const DEFAULT_FILTER_ENV_DECAY_S: f32 = 0.3;
 pub const DEFAULT_FILTER_ENV_SUSTAIN: f32 = 0.0;
 pub const DEFAULT_FILTER_ENV_RELEASE_S: f32 = 0.3;
 
+// --- Looper ---
+
+/// Number of loop channels.
+pub const LOOPER_SLOTS: usize = 4;
+
+/// Maximum length of one loop (seconds); buffers are sized for this.
+pub const LOOP_MAX_SECONDS: f32 = 12.0;
+
+/// Default per-loop playback volume (0–1).
+pub const DEFAULT_LOOP_VOLUME: f32 = 0.8;
+
 // --- Master ---
 
 /// Default master output level (0–1).
