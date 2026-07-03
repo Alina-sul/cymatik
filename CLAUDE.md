@@ -37,6 +37,9 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
 - `src/scope_buffer.rs` — audio→GUI sample ring (`ringbuf`) feeding the scope/spectrum.
 - `src/looper.rs` — audio-thread `Looper` + `LooperControl` (GUI→audio) / `LooperState`
   (audio→GUI) snapshots; loop buffers allocated at construction, RT-safe process path.
+- `src/colormap/` — editable sound→color map: `oklab.rs` (OKLab/OKLCh color math) + `mod.rs`
+  (`ColorMap`: 12 pitch-class swatches, `color_for_freq`, hex save/load). GUI-side.
+- `src/edge.rs` — `Edge`, a version-counter edge detector shared by the note trigger + looper.
 - `src/gui/` — egui/eframe app, grouped by responsibility (left column = `visuals/`, right
   column = `controls/`, chrome = `style/`):
   - `app.rs` + `mod.rs` — the App (layout orchestration) and `run()`.
@@ -91,7 +94,8 @@ moving on.
   scope + spectrum, read-only math panel. Plus a `docs/` concept guide. (PRs #4, #5)
 - **Phase 4 (fx + LFO) — done.** `dsp/fx` (drive + delay), `dsp/lfo`, a per-note filter
   envelope, and a knob-builder controls refactor. (PR #6)
-- **Phase 5 (looper) — in progress.** `looper` (audio-thread `Looper` + `LooperControl`
-  GUI→audio and `LooperState` audio→GUI snapshots), `gui/looper` mixer (record + per-slot
-  play/mute/volume/delete), summed under the live synth. Next: WAV save/load, then Phase 6
-  (color map).
+- **Phase 5 (looper) — done.** `looper` (audio-thread `Looper` + snapshots), mixer UI,
+  summed under the live synth; plus an `Edge` edge-detector cleanup. (PR #7)
+- **Phase 6 (color map) — in progress.** `colormap` (OKLab/OKLCh color math + editable
+  12-swatch pitch-class map, hex save/load), spectrum colored per-frequency by the map,
+  `gui/visuals/colormap` editor. Next: Phase 7 (3D + cymatics).

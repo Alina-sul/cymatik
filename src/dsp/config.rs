@@ -130,6 +130,12 @@ pub const LOOP_MAX_SECONDS: f32 = 12.0;
 /// Default per-loop playback volume (0–1).
 pub const DEFAULT_LOOP_VOLUME: f32 = 0.8;
 
+// --- Color map ---
+
+/// OKLCh lightness / chroma for the default pitch-class hue wheel.
+pub const COLORMAP_DEFAULT_LIGHTNESS: f32 = 0.72;
+pub const COLORMAP_DEFAULT_CHROMA: f32 = 0.13;
+
 // --- Master ---
 
 /// Default master output level (0–1).

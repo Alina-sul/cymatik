@@ -1,9 +1,11 @@
 //! View modes and the visualization area (left column): the 2D scope/spectrum
 //! and math panel (Phase 3), with the 3D viewport still a placeholder (Phase 7).
 
+pub mod colormap;
 pub mod math_panel;
 pub mod scope;
 
+use crate::colormap::ColorMap;
 use crate::measure::Features;
 use eframe::egui::{self, Color32, Vec2};
 use math_panel::MathPanelState;
@@ -23,6 +25,7 @@ pub struct ViewData<'a> {
     pub spectrum: &'a [f32],
     pub features: &'a Features,
     pub sample_rate: f32,
+    pub colormap: &'a ColorMap,
 }
 
 /// The `2D / 3D / Both` view-mode toggle row.
@@ -61,6 +64,7 @@ pub fn views_and_math(
             data.spectrum,
             data.sample_rate,
             accent,
+            data.colormap,
         );
     };
 

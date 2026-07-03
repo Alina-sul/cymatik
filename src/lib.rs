@@ -8,6 +8,7 @@
 //! under `tests/`.
 
 pub mod audio;
+pub mod colormap;
 pub mod dsp;
 pub mod edge;
 pub mod gui;

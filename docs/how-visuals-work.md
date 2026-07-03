@@ -150,7 +150,28 @@ root." The panel shows N = 2048 plugged in and the resulting dB value live.
 
 ---
 
-## 6. A guided experiment
+## 6. Color — sound as color
+
+The spectrum isn't just white bars — each frequency is **colored by its musical
+note**. Under `🎨 colors` (top-left) there are **12 swatches**, one per pitch
+class (C, C#, D … B). A bar's color comes from its note's swatch, and its
+*brightness* from how loud that frequency is. Notes an octave apart share a color
+(they're the same pitch class), so a bright note lights up the same hue wherever
+it appears in the spectrum.
+
+Why editable? Sound↔color is **personal** — there's no single "correct" mapping,
+and it genuinely differs between people (especially synesthetes). So:
+
+- **Edit** any swatch with the color picker — the spectrum recolors instantly.
+- **Save** your mapping to a file and **Load** it back; **Reset** returns to the
+  default hue wheel.
+- The default is an even **OKLCh hue wheel** (a perceptual color space, so the 12
+  hues look evenly spaced), and colors blend in **OKLab** rather than raw RGB so
+  mixtures stay true rather than muddy.
+
+This same mapping will later drive the 3D visuals and more.
+
+## 7. A guided experiment
 
 Hold one saw note and do this slowly, watching the left side each step:
 

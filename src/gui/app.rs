@@ -7,9 +7,11 @@
 
 use super::controls::{self, keyboard};
 use super::style::{self, Theme};
+use super::visuals::colormap::ColorMapEditor;
 use super::visuals::math_panel::MathPanelState;
 use super::visuals::scope::ScopeMode;
 use super::visuals::{self, ViewData, ViewMode};
+use crate::colormap::ColorMap;
 use crate::dsp::config;
 use crate::dsp::pitch::note_name;
 use crate::looper::LooperState;
@@ -53,6 +55,10 @@ pub struct CymatikApp {
     looper_state_rx: triple_buffer::Output<LooperState>,
     /// Latest looper display state, read each frame.
     looper_state: LooperState,
+
+    // --- Color map (Phase 6) ---
+    colormap: ColorMap,
+    cmap_editor: ColorMapEditor,
 }
 
 impl CymatikApp {
@@ -85,6 +91,8 @@ impl CymatikApp {
             analysis_window: Vec::with_capacity(config::FFT_SIZE),
             looper_state_rx,
             looper_state: LooperState::default(),
+            colormap: ColorMap::default(),
+            cmap_editor: ColorMapEditor::default(),
         }
     }
 
@@ -102,15 +110,17 @@ impl CymatikApp {
         self.looper_state = *self.looper_state_rx.read();
     }
 
-    /// Left column: the view toggle, scope/spectrum, and the math panel.
+    /// Left column: the view toggle, color editor, scope/spectrum, and math panel.
     fn draw_left(&mut self, ui: &mut egui::Ui, accent: Color32) {
         visuals::toggle(ui, &mut self.view_mode);
+        self.cmap_editor.ui(ui, &mut self.colormap);
         ui.separator();
         let data = ViewData {
             waveform: &self.scope_window,
             spectrum: self.analyzer.spectrum(),
             features: &self.features,
             sample_rate: self.sample_rate,
+            colormap: &self.colormap,
         };
         visuals::views_and_math(
             ui,
