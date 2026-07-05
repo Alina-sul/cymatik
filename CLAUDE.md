@@ -49,8 +49,9 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
     `effects`, `modulation`, `mixer`, with `mod.rs` hosting the drone toggle + shared
     `adsr_knobs`).
   - `style/` — `mod.rs` (dark/light theme) + `fonts.rs` (bundled fonts).
-  - `visuals/` — `mod.rs` (view-mode toggle + left-column layout) + `scope.rs` (oscilloscope/
-    spectrum) + `math_panel.rs` (feature vector + formulas).
+  - `visuals/` — `mod.rs` (view-mode toggle + left-column layout + shared polyline plot) +
+    `scope.rs` (oscilloscope/spectrum) + `draw.rs` (draw-to-sound canvas: sketch one cycle →
+    wavetable) + `math_panel.rs` (feature vector + formulas) + `colormap.rs` (swatch editor).
 - `tests/` — one integration-test file per DSP primitive, plus `measure`.
 - `docs/` — plain-language **concept guides** (no code): how the sound works, how the
   visuals/measurements work, and a glossary. Written for zero assumed background; keep them in
@@ -96,6 +97,13 @@ moving on.
   envelope, and a knob-builder controls refactor. (PR #6)
 - **Phase 5 (looper) — done.** `looper` (audio-thread `Looper` + snapshots), mixer UI,
   summed under the live synth; plus an `Edge` edge-detector cleanup. (PR #7)
-- **Phase 6 (color map) — in progress.** `colormap` (OKLab/OKLCh color math + editable
+- **Phase 6 (color map) — done.** `colormap` (OKLab/OKLCh color math + editable
   12-swatch pitch-class map, hex save/load), spectrum colored per-frequency by the map,
-  `gui/visuals/colormap` editor. Next: Phase 7 (3D + cymatics).
+  `gui/visuals/colormap` editor. (PR #8)
+- **Pivot (2026-07-05).** The app re-centers on *shapes → sound*: you sculpt a shape and it
+  makes the sound; the synth demotes to a modifier. Cymatics/3D-sphere dropped. Design doc:
+  `docs/design-shapes-to-sound.md` (PR #10). New roadmap: Phase A (2D draw→sound), B (3D
+  sculpt→sound), C (several voices + modifier UI), D (physical realism, optional).
+- **Phase A (2D draw → sound) — in progress.** `Waveform::Wavetable` + `Osc::tick_wavetable`
+  (linear-interpolated, seamless-loop), a per-voice drawn `wavetable` in `VoiceParams`, and a
+  `draw` scope mode (`gui/visuals/draw.rs`) whose sketched cycle *is* the oscillator's wave.

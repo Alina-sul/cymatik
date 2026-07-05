@@ -22,6 +22,10 @@ use crate::dsp::smooth::Smoother;
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams {
     pub waveform: Waveform,
+    /// One drawn cycle (values in `[-1, 1]`), read when `waveform` is
+    /// [`Waveform::Wavetable`]. Defaults to a sine so the drawn source is
+    /// audible before anything is sketched.
+    pub wavetable: [f32; config::WAVETABLE_LEN],
     /// Oscillator / play frequency in Hz (the keyboard overrides this while a
     /// note is held; the slider drives it otherwise).
     pub freq_hz: f32,
@@ -44,10 +48,21 @@ pub struct VoiceParams {
     pub master: f32,
 }
 
+/// Builds a one-cycle sine wavetable — the default drawn shape.
+fn default_wavetable() -> [f32; config::WAVETABLE_LEN] {
+    let mut table = [0.0; config::WAVETABLE_LEN];
+    for (i, s) in table.iter_mut().enumerate() {
+        let phase = i as f32 / config::WAVETABLE_LEN as f32;
+        *s = (phase * std::f32::consts::TAU).sin();
+    }
+    table
+}
+
 impl Default for VoiceParams {
     fn default() -> Self {
         Self {
             waveform: Waveform::Sine,
+            wavetable: default_wavetable(),
             freq_hz: config::DEFAULT_FREQ_HZ,
             osc_level: config::DEFAULT_OSC_LEVEL,
             detune_cents: config::DEFAULT_DETUNE_CENTS,
@@ -131,7 +146,9 @@ impl Voice {
 
     /// Renders the next output sample.
     pub fn process(&mut self) -> f32 {
-        let p = self.params;
+        // Borrow rather than copy: `VoiceParams` now carries the wavetable, and
+        // copying it every sample would be needless work in the RT callback.
+        let p = &self.params;
 
         // One LFO sample, shared by whichever routing is active.
         let lfo = if p.lfo_target == LfoTarget::Off {
@@ -149,7 +166,12 @@ impl Voice {
         };
         let freq = p.freq_hz * cents_to_ratio(p.detune_cents) * pitch_ratio;
 
-        let osc = self.osc.tick(freq, p.waveform) * self.osc_level.tick(p.osc_level);
+        let osc_raw = if p.waveform == Waveform::Wavetable {
+            self.osc.tick_wavetable(freq, &p.wavetable)
+        } else {
+            self.osc.tick(freq, p.waveform)
+        };
+        let osc = osc_raw * self.osc_level.tick(p.osc_level);
         let noise = self.noise.tick() * self.noise_level.tick(p.noise_level);
         let mixed = osc + noise;
 

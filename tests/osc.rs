@@ -11,11 +11,55 @@ fn index_roundtrips() {
         Waveform::Triangle,
         Waveform::Saw,
         Waveform::Square,
+        Waveform::Wavetable,
     ] {
         assert_eq!(Waveform::from_index(w.to_index()), w);
     }
     // Out-of-range falls back to Sine.
     assert_eq!(Waveform::from_index(99), Waveform::Sine);
+}
+
+#[test]
+fn wavetable_reads_table_at_phase() {
+    // A ramp table read at 1 Hz over one second (SR samples) should sweep once
+    // from the table's start toward its end. At phase 0 the first sample is the
+    // table's first entry; a quarter period in, it is near the quarter entry.
+    let table: Vec<f32> = (0..512).map(|i| i as f32 / 512.0).collect();
+    let mut osc = Osc::new(SR);
+
+    let first = osc.tick_wavetable(1.0, &table);
+    assert!(
+        (first - table[0]).abs() < 1e-3,
+        "phase 0 → table[0], got {first}"
+    );
+
+    // Advance a quarter of the one-second period.
+    for _ in 0..(SR as usize / 4 - 1) {
+        osc.tick_wavetable(1.0, &table);
+    }
+    let quarter = osc.tick_wavetable(1.0, &table);
+    assert!(
+        (quarter - 0.25).abs() < 1e-2,
+        "quarter period → ~0.25, got {quarter}"
+    );
+}
+
+#[test]
+fn wavetable_output_stays_in_range() {
+    // A full-scale square table must never read outside [-1, 1], including the
+    // interpolated wrap between the last and first samples.
+    let table: Vec<f32> = (0..256).map(|i| if i < 128 { 1.0 } else { -1.0 }).collect();
+    let mut osc = Osc::new(SR);
+    for _ in 0..SR as usize {
+        let s = osc.tick_wavetable(440.0, &table);
+        assert!((-1.0..=1.0).contains(&s), "wavetable produced {s}");
+    }
+}
+
+#[test]
+fn empty_wavetable_is_silent() {
+    let mut osc = Osc::new(SR);
+    assert_eq!(osc.tick_wavetable(440.0, &[]), 0.0);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use crate::colormap::ColorMap;
 use crate::colormap::oklab::Rgb;
 use crate::dsp::config;
 use crate::measure::{db_to_unit, linear_to_db};
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
 
 /// Converts a colormap [`Rgb`] to an egui color.
 fn to_color32(c: Rgb) -> Color32 {
@@ -13,22 +13,25 @@ fn to_color32(c: Rgb) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// Which 2D view the scope panel shows.
+/// Which 2D view the scope panel shows. `Draw` swaps the read-only oscilloscope
+/// for the editable draw canvas (rendered by [`super::draw`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ScopeMode {
     Wave,
     Spectrum,
+    Draw,
 }
 
 /// Lowest / highest frequency shown on the (log-scaled) spectrum x-axis.
 const SPECTRUM_MIN_HZ: f32 = 20.0;
 const SPECTRUM_MAX_HZ: f32 = 20_000.0;
 
-/// The Wave / Spectrum toggle row.
+/// The Wave / Spectrum / Draw toggle row.
 pub fn toggle(ui: &mut egui::Ui, mode: &mut ScopeMode) {
     ui.horizontal(|ui| {
         ui.selectable_value(mode, ScopeMode::Wave, "wave");
         ui.selectable_value(mode, ScopeMode::Spectrum, "spectrum");
+        ui.selectable_value(mode, ScopeMode::Draw, "draw");
     });
 }
 
@@ -55,28 +58,13 @@ pub fn draw(
     painter.hline(rect.x_range(), rect.center().y, Stroke::new(1.0, grid));
 
     match mode {
-        ScopeMode::Wave => draw_wave(&painter, rect, waveform, accent),
+        ScopeMode::Wave => {
+            super::centered_polyline(&painter, rect, waveform, Stroke::new(1.5, accent))
+        }
         ScopeMode::Spectrum => draw_spectrum(&painter, rect, spectrum, sample_rate, colormap),
+        // The draw canvas is rendered by `super::draw`, not here.
+        ScopeMode::Draw => {}
     }
-}
-
-/// Draws the time-domain waveform as a centered polyline.
-fn draw_wave(painter: &egui::Painter, rect: Rect, waveform: &[f32], accent: Color32) {
-    if waveform.len() < 2 {
-        return;
-    }
-    let half = rect.height() * 0.5;
-    let dx = rect.width() / (waveform.len() - 1) as f32;
-    let points: Vec<Pos2> = waveform
-        .iter()
-        .enumerate()
-        .map(|(i, &s)| {
-            let x = rect.left() + i as f32 * dx;
-            let y = rect.center().y - s.clamp(-1.0, 1.0) * half;
-            Pos2::new(x, y)
-        })
-        .collect();
-    painter.add(egui::Shape::line(points, Stroke::new(1.5, accent)));
 }
 
 /// Draws the magnitude spectrum as colored bars: log-frequency x, dB height,

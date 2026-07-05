@@ -61,6 +61,7 @@ fn waveform_selector(ui: &mut egui::Ui, waveform: &mut Waveform) {
             (Waveform::Triangle, "Triangle"),
             (Waveform::Saw, "Saw"),
             (Waveform::Square, "Square"),
+            (Waveform::Wavetable, "Draw"),
         ] {
             ui.selectable_value(waveform, w, label);
         }

@@ -4,7 +4,9 @@
 //! are the naive (non-band-limited) shapes — simple and exact at the
 //! fundamental; anti-aliasing (e.g. PolyBLEP) is a later refinement.
 
-/// The available oscillator waveforms.
+/// The available oscillator waveforms. `Wavetable` is the drawn shape (Phase A):
+/// its samples live outside the oscillator (in the params snapshot) and are read
+/// via [`Osc::tick_wavetable`], not computed from phase.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Waveform {
     #[default]
@@ -12,6 +14,7 @@ pub enum Waveform {
     Triangle,
     Saw,
     Square,
+    Wavetable,
 }
 
 impl Waveform {
@@ -22,6 +25,7 @@ impl Waveform {
             1 => Waveform::Triangle,
             2 => Waveform::Saw,
             3 => Waveform::Square,
+            4 => Waveform::Wavetable,
             _ => Waveform::Sine,
         }
     }
@@ -33,6 +37,7 @@ impl Waveform {
             Waveform::Triangle => 1,
             Waveform::Saw => 2,
             Waveform::Square => 3,
+            Waveform::Wavetable => 4,
         }
     }
 
@@ -51,6 +56,8 @@ impl Waveform {
                     -1.0
                 }
             }
+            // The drawn shape has no closed form; it is read by `tick_wavetable`.
+            Waveform::Wavetable => 0.0,
         }
     }
 }
@@ -81,10 +88,34 @@ impl Osc {
     /// `wave` output in `[-1, 1]`.
     pub fn tick(&mut self, freq_hz: f32, wave: Waveform) -> f32 {
         let out = wave.sample(self.phase);
+        self.advance(freq_hz);
+        out
+    }
+
+    /// Advances by one sample at `freq_hz` and returns `table` (one drawn cycle,
+    /// values in `[-1, 1]`) sampled at the current phase with linear
+    /// interpolation. The last sample interpolates back to the first, so a
+    /// seamless table loops without a per-cycle click.
+    pub fn tick_wavetable(&mut self, freq_hz: f32, table: &[f32]) -> f32 {
+        let out = if table.is_empty() {
+            0.0
+        } else {
+            let pos = self.phase * table.len() as f32;
+            let i = pos as usize;
+            let frac = pos - i as f32;
+            let a = table[i % table.len()];
+            let b = table[(i + 1) % table.len()];
+            a + (b - a) * frac
+        };
+        self.advance(freq_hz);
+        out
+    }
+
+    /// Advances the phase accumulator by one sample at `freq_hz`, wrapping at 1.
+    fn advance(&mut self, freq_hz: f32) {
         self.phase += freq_hz * self.inv_sample_rate;
         if self.phase >= 1.0 {
             self.phase -= 1.0;
         }
-        out
     }
 }

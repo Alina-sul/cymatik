@@ -2,11 +2,15 @@
 //! and math panel (Phase 3), with the 3D viewport still a placeholder (Phase 7).
 
 pub mod colormap;
+pub mod draw;
 pub mod math_panel;
 pub mod scope;
 
 use crate::colormap::ColorMap;
+use crate::dsp::config;
+use crate::dsp::osc::Waveform;
 use crate::measure::Features;
+use draw::DrawState;
 use eframe::egui::{self, Color32, Vec2};
 use math_panel::MathPanelState;
 use scope::ScopeMode;
@@ -39,15 +43,23 @@ pub fn toggle(ui: &mut egui::Ui, mode: &mut ViewMode) {
 }
 
 /// Draws the visualization area for `view_mode`, then the math panel beneath it.
+///
+/// `table` / `waveform` / `draw_state` back the editable draw canvas: in
+/// `ScopeMode::Draw` the 2D area becomes a sketch pad whose curve is the
+/// oscillator's wavetable.
+#[allow(clippy::too_many_arguments)]
 pub fn views_and_math(
     ui: &mut egui::Ui,
     view_mode: ViewMode,
     scope_mode: &mut ScopeMode,
     math: &mut MathPanelState,
     data: &ViewData,
+    table: &mut [f32; config::WAVETABLE_LEN],
+    waveform: &mut Waveform,
+    draw_state: &mut DrawState,
     accent: Color32,
 ) {
-    // The 2D scope carries its own wave/spectrum toggle.
+    // The 2D scope carries its own wave/spectrum/draw toggle.
     if matches!(view_mode, ViewMode::TwoD | ViewMode::Both) {
         scope::toggle(ui, scope_mode);
     }
@@ -56,16 +68,19 @@ pub fn views_and_math(
     let views_h = ((total - 12.0) * 0.68).max(80.0);
 
     // Shared by the TwoD and Both arms so the scope call site stays single.
-    let draw_scope = |ui: &mut egui::Ui| {
-        scope::draw(
+    // In draw mode the same slot hosts the editable canvas instead.
+    let mode = *scope_mode;
+    let draw_scope = |ui: &mut egui::Ui| match mode {
+        ScopeMode::Draw => draw::canvas(ui, table, waveform, draw_state, accent),
+        _ => scope::draw(
             ui,
-            *scope_mode,
+            mode,
             data.waveform,
             data.spectrum,
             data.sample_rate,
             accent,
             data.colormap,
-        );
+        ),
     };
 
     match view_mode {
@@ -92,6 +107,32 @@ pub fn views_and_math(
                 math_panel::ui(ui, math, data.features, data.sample_rate);
             });
     });
+}
+
+/// Plots `samples` (each in `[-1, 1]`) as a centered polyline across `rect`,
+/// left → right. Shared by the oscilloscope (wave view) and the draw canvas.
+pub(super) fn centered_polyline(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    samples: &[f32],
+    stroke: egui::Stroke,
+) {
+    if samples.len() < 2 {
+        return;
+    }
+    let half = rect.height() * 0.5;
+    let dx = rect.width() / (samples.len() - 1) as f32;
+    let points: Vec<egui::Pos2> = samples
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| {
+            egui::Pos2::new(
+                rect.left() + i as f32 * dx,
+                rect.center().y - s.clamp(-1.0, 1.0) * half,
+            )
+        })
+        .collect();
+    painter.add(egui::Shape::line(points, stroke));
 }
 
 /// Runs `add` inside a fixed-height, full-width sub-UI.

@@ -2,8 +2,9 @@
 
 This is the "sound microscope" side — everything on the **left**. It takes the
 exact same stream of numbers going to your speakers and *shows* it to you two
-different ways, plus a panel of live measurements. Nothing here changes the
-sound; it only observes it.
+different ways, plus a panel of live measurements. The `wave` and `spectrum`
+views only *observe* the sound; a third view, `draw`, turns the same canvas into
+an instrument you can sculpt (see §2b).
 
 First, a key idea that the whole left side is built on.
 
@@ -50,6 +51,25 @@ What you'll notice:
 
 The oscilloscope is great for *shape* and *loudness*, but it's poor at telling you
 exactly which frequencies are present. For that, we switch views.
+
+---
+
+## 2b. The draw canvas (draw view) — sketch the sound
+
+The `draw` view flips the oscilloscope around: instead of *showing* the wave the
+synth produced, you **draw the wave yourself**, and the oscillator plays exactly
+what you sketched. Drag across the canvas — left to right is one cycle of the
+wave, up and down is amplitude — and the curve you leave *becomes* the
+oscillator's shape (its **wavetable**). Pick a note and you hear your drawing;
+pitch just controls how fast the oscillator reads through the cycle.
+
+This is the first piece of the app's larger direction: **the shape is the
+instrument.** A smooth arc sounds like a soft, rounded tone; jagged spikes add
+harsh harmonics; a ramp sounds like a saw because a ramp *is* a saw. Everything
+downstream — filter, envelope, drive, delay — still applies, so the drawn wave is
+just the starting timbre you then shape with the rest of the synth. (Drawing
+selects the `Draw` waveform in the Oscillator controls; switch back to
+`Sine`/`Saw`/etc. any time to leave your drawing and return to it later.)
 
 ---
 
