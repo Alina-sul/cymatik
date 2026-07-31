@@ -8,6 +8,7 @@
 use super::controls::{self, keyboard};
 use super::style::{self, Theme};
 use super::visuals::colormap::ColorMapEditor;
+use super::visuals::draw::DrawState;
 use super::visuals::math_panel::MathPanelState;
 use super::visuals::scope::ScopeMode;
 use super::visuals::{self, ViewData, ViewMode};
@@ -33,6 +34,8 @@ pub struct CymatikApp {
     applied_theme: Option<Theme>,
     view_mode: ViewMode,
     scope_mode: ScopeMode,
+    /// Per-stroke state for the draw-to-sound canvas.
+    draw_state: DrawState,
     math: MathPanelState,
     /// Drone toggle: keeps the gate open with no key held.
     hold: bool,
@@ -81,6 +84,7 @@ impl CymatikApp {
             applied_theme: None,
             view_mode: ViewMode::TwoD,
             scope_mode: ScopeMode::Wave,
+            draw_state: DrawState::default(),
             math: MathPanelState::default(),
             hold: false,
             keyboard_state: keyboard::KeyboardState::default(),
@@ -130,6 +134,9 @@ impl CymatikApp {
             &mut self.scope_mode,
             &mut self.math,
             &data,
+            &mut self.params.voice.wavetable,
+            &mut self.params.voice.waveform,
+            &mut self.draw_state,
             accent,
         );
     }

@@ -33,6 +33,13 @@ pub const DETUNE_MAX_CENTS: f32 = 50.0;
 pub const LEVEL_MIN: f32 = 0.0;
 pub const LEVEL_MAX: f32 = 1.0;
 
+// --- Wavetable (drawn 2D waveform) ---
+
+/// Length of the drawn wavetable — one cycle, in samples. The oscillator reads
+/// it with linear interpolation, so this is a drawing-resolution choice rather
+/// than an aliasing-critical one; a power of two keeps the phase math tidy.
+pub const WAVETABLE_LEN: usize = 512;
+
 // --- Noise ---
 
 /// Default white-noise level (0–1). Uses the generic `LEVEL_MIN`/`LEVEL_MAX`
