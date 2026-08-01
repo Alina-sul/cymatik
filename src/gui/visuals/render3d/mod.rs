@@ -75,6 +75,8 @@ pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, accent: Color32) {
         view.camera.orbit(d.x, d.y);
     }
     if response.hovered() {
+        // Read, not consumed: if this viewport ever moves inside a
+        // `ScrollArea`, the scroll will drive both it and the zoom.
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
         if scroll != 0.0 {
             view.camera.zoom(-scroll);
@@ -201,6 +203,10 @@ impl StageResources {
 }
 
 /// The per-frame paint callback: uploads the uniforms, then draws the lines.
+///
+/// Assumes at most one stage viewport per frame: every callback's `prepare`
+/// (and its `write_buffer`) runs before the shared render pass, so with two
+/// viewports the last uniform write would win and both would share one camera.
 struct StageCallback {
     uniforms: Uniforms,
 }
