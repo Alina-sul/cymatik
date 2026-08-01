@@ -1,18 +1,25 @@
-//! The 3D stage viewport (Phase B0): a raw wgpu/WGSL wireframe box rendered
-//! inside the egui pass via `egui_wgpu::CallbackTrait`, with a hand-written
-//! orbit camera (drag to orbit, scroll to zoom).
+//! The 3D stage viewport: a raw wgpu/WGSL wireframe stage rendered inside the
+//! egui pass via `egui_wgpu::CallbackTrait`, with a hand-written orbit camera
+//! and placeable shapes (Phase B1).
+//!
+//! Input routing: drag on a shape moves it (in the time/pitch plane, or the
+//! floor plane with ⇧ held); drag on empty space orbits; scroll zooms; a click
+//! selects. The toolbar above the canvas adds, resizes, and deletes bars.
 //!
 //! GPU resources (pipeline + buffers) are created once at startup and stored in
-//! egui-wgpu's `callback_resources`; per frame the callback only writes one
-//! small uniform. The audio thread is never involved.
+//! egui-wgpu's `callback_resources`; per frame the callback writes one small
+//! uniform plus the shapes' line vertices. The audio thread is never involved.
 
 pub mod camera;
 pub mod mesh;
+pub mod scene;
 
 use bytemuck::{Pod, Zeroable};
-use camera::OrbitCamera;
-use eframe::egui::{self, Color32, Rgba, Sense, Vec2};
+use camera::{OrbitCamera, Ray, Vec3};
+use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Rgba, Sense, Vec2};
 use eframe::egui_wgpu::{self, wgpu};
+use mesh::{SELECTED_SHADE, SHAPE_SHADE};
+use scene::Scene;
 
 /// The per-frame shader uniforms: camera matrix + accent tint.
 #[repr(C)]
@@ -22,11 +29,23 @@ struct Uniforms {
     tint: [f32; 4],
 }
 
-/// GUI-side viewport state: the orbit camera plus whether the wgpu resources
-/// exist (false under the glow fallback renderer).
+/// An in-progress shape drag: which shape, the movement plane (`axis = value`),
+/// and the grab offset so the shape doesn't jump to the pointer.
+struct DragMove {
+    index: usize,
+    axis: usize,
+    value: f32,
+    offset: Vec3,
+}
+
+/// GUI-side viewport state: the orbit camera, the placed shapes, and whether
+/// the wgpu resources exist (false under the glow fallback renderer).
 #[derive(Default)]
 pub struct StageView {
     pub camera: OrbitCamera,
+    pub scene: Scene,
+    /// The shape drag in progress, if any (`None` while orbiting).
+    drag: Option<DragMove>,
     available: bool,
 }
 
@@ -52,8 +71,8 @@ pub fn init(cc: &eframe::CreationContext<'_>) -> bool {
     true
 }
 
-/// Fills the available area with the stage viewport: draws the wireframe box
-/// through the paint callback and applies drag-orbit / scroll-zoom input.
+/// Fills the available area with the stage: the toolbar row, then the canvas
+/// with the wireframe box, the placed shapes, and orbit/move/select input.
 pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, accent: Color32) {
     if !view.available {
         super::placeholder(
@@ -65,29 +84,30 @@ pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, accent: Color32) {
         return;
     }
 
+    toolbar(ui, &mut view.scene);
+
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), ui.available_height()),
-        Sense::drag(),
+        Sense::click_and_drag(),
     );
+    let aspect = rect.width() / rect.height().max(1.0);
 
-    if response.dragged() {
-        let d = response.drag_delta();
-        view.camera.orbit(d.x, d.y);
-    }
-    if response.hovered() {
-        // Read, not consumed: if this viewport ever moves inside a
-        // `ScrollArea`, the scroll will drive both it and the zoom.
-        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-        if scroll != 0.0 {
-            view.camera.zoom(-scroll);
-        }
-    }
+    handle_input(ui, view, &response, rect, aspect);
 
     // Backing panel matching the 2D scope, then the 3D lines on top.
     ui.painter_at(rect)
         .rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
 
-    let aspect = rect.width() / rect.height().max(1.0);
+    let mut shapes = Vec::new();
+    for (i, s) in view.scene.shapes.iter().enumerate() {
+        let shade = if view.scene.selected == Some(i) {
+            SELECTED_SHADE
+        } else {
+            SHAPE_SHADE
+        };
+        mesh::push_box_lines(&mut shapes, s.center, s.half, shade);
+    }
+
     let tint = Rgba::from(accent);
     let uniforms = Uniforms {
         mvp: view.camera.view_proj(aspect).cols,
@@ -95,8 +115,145 @@ pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, accent: Color32) {
     };
     ui.painter().add(egui_wgpu::Callback::new_paint_callback(
         rect,
-        StageCallback { uniforms },
+        StageCallback { uniforms, shapes },
     ));
+}
+
+/// The row above the canvas: add a bar; when a shape is selected, its size
+/// fields (full extents, not halves) and a delete button.
+fn toolbar(ui: &mut egui::Ui, scene: &mut Scene) {
+    ui.horizontal(|ui| {
+        let at_cap = scene.shapes.len() >= scene::MAX_SHAPES;
+        if ui
+            .add_enabled(!at_cap, egui::Button::new("+ bar"))
+            .on_hover_text("place a bar on the stage")
+            .clicked()
+        {
+            scene.add_bar();
+        }
+
+        let mut delete = false;
+        if let Some(shape) = scene.selected_mut() {
+            ui.separator();
+            for (label, half, max) in [
+                ("length", &mut shape.half.x, mesh::HALF_X),
+                ("height", &mut shape.half.y, mesh::HALF_Y),
+                ("depth", &mut shape.half.z, mesh::HALF_Z),
+            ] {
+                ui.label(label);
+                let mut size = *half * 2.0;
+                ui.add(
+                    egui::DragValue::new(&mut size)
+                        .speed(0.02)
+                        .range(scene::HALF_RANGE.0 * 2.0..=max * 2.0)
+                        .max_decimals(2),
+                );
+                *half = size * 0.5;
+            }
+            shape.clamp_to_stage();
+            ui.separator();
+            delete = ui.button("delete").clicked();
+        } else {
+            ui.weak("drag a shape to move it (⇧ = floor plane) · drag space to orbit");
+        }
+        if delete {
+            scene.delete_selected();
+        }
+    });
+}
+
+/// Applies pointer input: click selects, drag on a shape moves it in a plane,
+/// drag on empty space orbits, scroll zooms.
+fn handle_input(
+    ui: &egui::Ui,
+    view: &mut StageView,
+    response: &egui::Response,
+    rect: Rect,
+    aspect: f32,
+) {
+    // Copy of the camera so the closure doesn't hold a borrow of `view`
+    // (orbit/zoom below mutate it; picking uses this frame's camera anyway).
+    let cam = view.camera;
+    let ray_at = move |pos: Pos2| -> Ray {
+        // Screen position → NDC (y flipped: screen y grows downward).
+        let ndc_x = (pos.x - rect.center().x) / (rect.width() * 0.5);
+        let ndc_y = (rect.center().y - pos.y) / (rect.height() * 0.5);
+        cam.pick_ray(ndc_x, ndc_y, aspect)
+    };
+
+    if response.clicked()
+        && let Some(pos) = response.interact_pointer_pos()
+    {
+        view.scene.selected = view.scene.pick(&ray_at(pos));
+    }
+
+    if response.drag_started()
+        && let Some(pos) = response.interact_pointer_pos()
+    {
+        let ray = ray_at(pos);
+        view.drag = view.scene.pick(&ray).and_then(|index| {
+            view.scene.selected = Some(index);
+            let s = view.scene.shapes[index];
+            // ⇧ moves on the floor plane (time × timbre); default is the
+            // "wall" plane (time × pitch) — the primary musical moves.
+            let axis = if ui.input(|i| i.modifiers.shift) {
+                1
+            } else {
+                2
+            };
+            let value = if axis == 1 { s.center.y } else { s.center.z };
+            ray.hit_axis_plane(axis, value).map(|grab| DragMove {
+                index,
+                axis,
+                value,
+                offset: s.center - grab,
+            })
+        });
+    }
+
+    if response.dragged() {
+        match &view.drag {
+            Some(drag) => {
+                if let Some(pos) = response.interact_pointer_pos()
+                    && let Some(p) = ray_at(pos).hit_axis_plane(drag.axis, drag.value)
+                    && let Some(shape) = view.scene.shapes.get_mut(drag.index)
+                {
+                    // Move in the plane only: the normal axis stays put.
+                    let target = p + drag.offset;
+                    if drag.axis == 1 {
+                        shape.center.x = target.x;
+                        shape.center.z = target.z;
+                    } else {
+                        shape.center.x = target.x;
+                        shape.center.y = target.y;
+                    }
+                    shape.clamp_to_stage();
+                }
+            }
+            None => {
+                let d = response.drag_delta();
+                view.camera.orbit(d.x, d.y);
+            }
+        }
+    }
+    if response.drag_stopped() {
+        view.drag = None;
+    }
+
+    if response.hovered() {
+        // Read, not consumed: if this viewport ever moves inside a
+        // `ScrollArea`, the scroll will drive both it and the zoom.
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0 {
+            view.camera.zoom(-scroll);
+        }
+        // Hint that shapes are grabbable.
+        if let Some(pos) = ui.input(|i| i.pointer.hover_pos())
+            && view.scene.pick(&ray_at(pos)).is_some()
+        {
+            ui.output_mut(|o| o.cursor_icon = CursorIcon::Grab);
+        }
+    }
 }
 
 /// The long-lived GPU objects, created once and kept in `callback_resources`.
@@ -104,12 +261,19 @@ struct StageResources {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     uniform_buf: wgpu::Buffer,
-    vertex_buf: wgpu::Buffer,
-    vertex_count: u32,
+    /// The static stage box + floor grid.
+    stage_buf: wgpu::Buffer,
+    stage_vertex_count: u32,
+    /// The placed shapes' lines, rewritten each frame (fixed capacity).
+    shapes_buf: wgpu::Buffer,
 }
 
+/// Vertex capacity of `shapes_buf`: every shape is a 12-edge wireframe box.
+const SHAPES_BUF_CAPACITY: usize = scene::MAX_SHAPES * 24;
+
 impl StageResources {
-    /// Builds the line pipeline, the stage vertex buffer, and the uniform.
+    /// Builds the line pipeline, the stage + shape vertex buffers, and the
+    /// uniform.
     fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
         use wgpu::util::DeviceExt;
 
@@ -147,11 +311,18 @@ impl StageResources {
             }],
         });
 
-        let vertices = mesh::stage_lines();
-        let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let stage_vertices = mesh::stage_lines();
+        let stage_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("stage vertices"),
-            contents: bytemuck::cast_slice(&vertices),
+            contents: bytemuck::cast_slice(&stage_vertices),
             usage: wgpu::BufferUsages::VERTEX,
+        });
+
+        let shapes_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("shape vertices"),
+            size: (SHAPES_BUF_CAPACITY * std::mem::size_of::<mesh::Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -196,19 +367,24 @@ impl StageResources {
             pipeline,
             bind_group,
             uniform_buf,
-            vertex_buf,
-            vertex_count: vertices.len() as u32,
+            stage_buf,
+            stage_vertex_count: stage_vertices.len() as u32,
+            shapes_buf,
         }
     }
 }
 
-/// The per-frame paint callback: uploads the uniforms, then draws the lines.
+/// The per-frame paint callback: uploads the uniforms + shape lines, then
+/// draws the stage and the shapes.
 ///
 /// Assumes at most one stage viewport per frame: every callback's `prepare`
 /// (and its `write_buffer`) runs before the shared render pass, so with two
 /// viewports the last uniform write would win and both would share one camera.
 struct StageCallback {
     uniforms: Uniforms,
+    /// The shapes' wireframe lines (≤ `SHAPES_BUF_CAPACITY`, enforced by
+    /// `MAX_SHAPES`).
+    shapes: Vec<mesh::Vertex>,
 }
 
 impl egui_wgpu::CallbackTrait for StageCallback {
@@ -222,6 +398,9 @@ impl egui_wgpu::CallbackTrait for StageCallback {
     ) -> Vec<wgpu::CommandBuffer> {
         if let Some(res) = callback_resources.get::<StageResources>() {
             queue.write_buffer(&res.uniform_buf, 0, bytemuck::bytes_of(&self.uniforms));
+            if !self.shapes.is_empty() {
+                queue.write_buffer(&res.shapes_buf, 0, bytemuck::cast_slice(&self.shapes));
+            }
         }
         Vec::new()
     }
@@ -237,7 +416,11 @@ impl egui_wgpu::CallbackTrait for StageCallback {
         };
         render_pass.set_pipeline(&res.pipeline);
         render_pass.set_bind_group(0, &res.bind_group, &[]);
-        render_pass.set_vertex_buffer(0, res.vertex_buf.slice(..));
-        render_pass.draw(0..res.vertex_count, 0..1);
+        render_pass.set_vertex_buffer(0, res.stage_buf.slice(..));
+        render_pass.draw(0..res.stage_vertex_count, 0..1);
+        if !self.shapes.is_empty() {
+            render_pass.set_vertex_buffer(0, res.shapes_buf.slice(..));
+            render_pass.draw(0..self.shapes.len() as u32, 0..1);
+        }
     }
 }

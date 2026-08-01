@@ -1,7 +1,8 @@
-//! The stage geometry: line-list vertices for the wireframe box and its floor
-//! grid. Built once on the CPU at init; the GPU never sees geometry changes in
-//! Phase B0.
+//! Line-list geometry for the stage viewport: the wireframe stage box + floor
+//! grid (static, built once) and the wireframe edges of placed shapes
+//! (rebuilt whenever the scene changes).
 
+use super::camera::Vec3;
 use bytemuck::{Pod, Zeroable};
 
 /// Half-extent of the stage along X (time) — the long axis.
@@ -12,10 +13,14 @@ pub const HALF_Y: f32 = 1.0;
 pub const HALF_Z: f32 = 1.0;
 /// Grid lines per direction on the floor (between the edges).
 const GRID_LINES: usize = 7;
-/// Shade (alpha multiplier) of the box edges.
+/// Shade (alpha multiplier) of the stage box edges.
 const EDGE_SHADE: f32 = 1.0;
 /// Shade of the floor grid — dim so the frame stays the loud element.
 const GRID_SHADE: f32 = 0.25;
+/// Shade of an unselected shape.
+pub const SHAPE_SHADE: f32 = 0.55;
+/// Shade of the selected shape — brightest thing on stage.
+pub const SELECTED_SHADE: f32 = 1.0;
 
 /// One line-list vertex: a position and a shade the shader multiplies into the
 /// tint's alpha (edges bright, grid dim).
@@ -26,38 +31,41 @@ pub struct Vertex {
     pub shade: f32,
 }
 
-/// Builds the stage's line list: the 12 box edges plus a floor grid.
-/// Consecutive pairs form one line each (`wgpu` `LineList` topology).
-pub fn stage_lines() -> Vec<Vertex> {
-    let mut v = Vec::new();
-
+/// Appends the 12 wireframe edges of the box `center ± half` to `out`.
+/// Consecutive vertex pairs form one line each (`LineList` topology).
+pub fn push_box_lines(out: &mut Vec<Vertex>, center: Vec3, half: Vec3, shade: f32) {
     // The 8 box corners, indexed by (x, y, z) sign bits.
     let corner = |x: bool, y: bool, z: bool| {
         [
-            if x { HALF_X } else { -HALF_X },
-            if y { HALF_Y } else { -HALF_Y },
-            if z { HALF_Z } else { -HALF_Z },
+            center.x + if x { half.x } else { -half.x },
+            center.y + if y { half.y } else { -half.y },
+            center.z + if z { half.z } else { -half.z },
         ]
     };
-
-    // 12 edges: for each axis, connect the 4 corner pairs differing only there.
-    let mut edge = |a: [f32; 3], b: [f32; 3]| {
-        v.push(Vertex {
-            pos: a,
-            shade: EDGE_SHADE,
-        });
-        v.push(Vertex {
-            pos: b,
-            shade: EDGE_SHADE,
-        });
-    };
+    // For each axis, connect the 4 corner pairs differing only there.
     for &s in &[false, true] {
         for &t in &[false, true] {
-            edge(corner(false, s, t), corner(true, s, t)); // along X
-            edge(corner(s, false, t), corner(s, true, t)); // along Y
-            edge(corner(s, t, false), corner(s, t, true)); // along Z
+            for (a, b) in [
+                (corner(false, s, t), corner(true, s, t)), // along X
+                (corner(s, false, t), corner(s, true, t)), // along Y
+                (corner(s, t, false), corner(s, t, true)), // along Z
+            ] {
+                out.push(Vertex { pos: a, shade });
+                out.push(Vertex { pos: b, shade });
+            }
         }
     }
+}
+
+/// Builds the static stage line list: the box edges plus a floor grid.
+pub fn stage_lines() -> Vec<Vertex> {
+    let mut v = Vec::new();
+    push_box_lines(
+        &mut v,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(HALF_X, HALF_Y, HALF_Z),
+        EDGE_SHADE,
+    );
 
     // Floor grid at y = -HALF_Y: interior lines along X and along Z.
     let floor = -HALF_Y;

@@ -19,6 +19,15 @@ impl std::ops::Sub for Vec3 {
     }
 }
 
+impl std::ops::Add for Vec3 {
+    type Output = Self;
+
+    /// Component-wise sum.
+    fn add(self, rhs: Self) -> Self {
+        Self::new(self.x + rhs.x, self.y + rhs.y, self.z + rhs.z)
+    }
+}
+
 impl Vec3 {
     /// Builds a vector from its components.
     pub const fn new(x: f32, y: f32, z: f32) -> Self {
@@ -203,5 +212,87 @@ impl OrbitCamera {
             Vec3::new(0.0, 1.0, 0.0),
         );
         proj * view
+    }
+
+    /// The world-space ray under a viewport position, for picking.
+    ///
+    /// `ndc_x`/`ndc_y` are the position in normalized device coordinates
+    /// (`[-1, 1]`, y up); `aspect` is the viewport's width / height.
+    pub fn pick_ray(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Ray {
+        let eye = self.eye();
+        // The camera basis, mirroring `Mat4::look_at` toward the origin.
+        let fwd = (Vec3::new(0.0, 0.0, 0.0) - eye).normalized();
+        let right = fwd.cross(Vec3::new(0.0, 1.0, 0.0)).normalized();
+        let up = right.cross(fwd);
+        // A pixel's view-space offsets scale with the frustum's half-extents.
+        let half_h = (FOV_Y * 0.5).tan();
+        let half_w = half_h * aspect;
+        let dir = Vec3::new(
+            fwd.x + right.x * ndc_x * half_w + up.x * ndc_y * half_h,
+            fwd.y + right.y * ndc_x * half_w + up.y * ndc_y * half_h,
+            fwd.z + right.z * ndc_x * half_w + up.z * ndc_y * half_h,
+        );
+        Ray {
+            origin: eye,
+            dir: dir.normalized(),
+        }
+    }
+}
+
+/// A world-space ray: origin plus unit direction.
+#[derive(Clone, Copy, Debug)]
+pub struct Ray {
+    pub origin: Vec3,
+    pub dir: Vec3,
+}
+
+impl Ray {
+    /// The point `t` units along the ray.
+    pub fn at(&self, t: f32) -> Vec3 {
+        Vec3::new(
+            self.origin.x + self.dir.x * t,
+            self.origin.y + self.dir.y * t,
+            self.origin.z + self.dir.z * t,
+        )
+    }
+
+    /// Distance along the ray to the axis-aligned box `center ± half`
+    /// (slab method), or `None` if it misses or lies entirely behind.
+    pub fn hit_box(&self, center: Vec3, half: Vec3) -> Option<f32> {
+        let (mut t_min, mut t_max) = (f32::NEG_INFINITY, f32::INFINITY);
+        for (o, d, c, h) in [
+            (self.origin.x, self.dir.x, center.x, half.x),
+            (self.origin.y, self.dir.y, center.y, half.y),
+            (self.origin.z, self.dir.z, center.z, half.z),
+        ] {
+            if d.abs() < 1e-8 {
+                // Parallel to this slab: inside it or a clean miss.
+                if (o - c).abs() > h {
+                    return None;
+                }
+                continue;
+            }
+            let (t0, t1) = ((c - h - o) / d, (c + h - o) / d);
+            t_min = t_min.max(t0.min(t1));
+            t_max = t_max.min(t0.max(t1));
+        }
+        // Front-face distance, or 0 when the origin is inside the box.
+        (t_min <= t_max && t_max >= 0.0).then(|| t_min.max(0.0))
+    }
+
+    /// The point where the ray crosses the plane `axis = value`, or `None`
+    /// when (near-)parallel or the crossing lies behind the origin.
+    /// `axis` is 0/1/2 for X/Y/Z.
+    pub fn hit_axis_plane(&self, axis: usize, value: f32) -> Option<Vec3> {
+        let (o, d) = match axis {
+            0 => (self.origin.x, self.dir.x),
+            1 => (self.origin.y, self.dir.y),
+            _ => (self.origin.z, self.dir.z),
+        };
+        if d.abs() < 1e-6 {
+            return None;
+        }
+        let t = (value - o) / d;
+        (t >= 0.0).then(|| self.at(t))
     }
 }
