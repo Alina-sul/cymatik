@@ -1,9 +1,10 @@
 //! Stage-viewport math integration tests: the hand-written `Vec3`/`Mat4`, the
-//! orbit camera, and the stage line mesh. The GPU side isn't exercised here —
-//! only the pure math beneath it.
+//! orbit camera, ray picking, the scene model, and the stage line mesh. The
+//! GPU side isn't exercised here — only the pure math beneath it.
 
-use cymatik::gui::visuals::render3d::camera::{Mat4, OrbitCamera, Vec3};
+use cymatik::gui::visuals::render3d::camera::{Mat4, OrbitCamera, Ray, Vec3};
 use cymatik::gui::visuals::render3d::mesh::{self, HALF_X, HALF_Y, HALF_Z};
+use cymatik::gui::visuals::render3d::scene::{MAX_SHAPES, Scene, Shape};
 
 /// Perspective-divides a homogeneous clip-space point to NDC.
 fn ndc(clip: [f32; 4]) -> [f32; 3] {
@@ -119,4 +120,154 @@ fn stage_mesh_contains_all_box_corners() {
             }
         }
     }
+}
+
+// --- Ray picking (Phase B1) ---
+
+#[test]
+fn pick_ray_through_ndc_center_aims_at_the_origin() {
+    let cam = OrbitCamera::default();
+    // The center ray must hit a small box at the stage center from any angle.
+    for (yaw, pitch) in [(0.0, 0.0), (0.6, 0.35), (-2.0, 1.2)] {
+        let cam = OrbitCamera { yaw, pitch, ..cam };
+        let ray = cam.pick_ray(0.0, 0.0, 1.5);
+        let t = ray.hit_box(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.01, 0.01, 0.01));
+        assert!(t.is_some(), "yaw {yaw} pitch {pitch}");
+        assert!((t.unwrap() - cam.distance).abs() < 0.02);
+    }
+}
+
+#[test]
+fn hit_box_reports_front_face_distance() {
+    let ray = Ray {
+        origin: Vec3::new(-5.0, 0.0, 0.0),
+        dir: Vec3::new(1.0, 0.0, 0.0),
+    };
+    let t = ray.hit_box(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0));
+    assert!((t.unwrap() - 4.0).abs() < 1e-5);
+}
+
+#[test]
+fn hit_box_misses_offset_and_behind_boxes() {
+    let ray = Ray {
+        origin: Vec3::new(-5.0, 0.0, 0.0),
+        dir: Vec3::new(1.0, 0.0, 0.0),
+    };
+    // Above the ray (parallel slab miss) and fully behind the origin.
+    assert!(
+        ray.hit_box(Vec3::new(0.0, 3.0, 0.0), Vec3::new(1.0, 1.0, 1.0))
+            .is_none()
+    );
+    assert!(
+        ray.hit_box(Vec3::new(-9.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0))
+            .is_none()
+    );
+}
+
+#[test]
+fn hit_box_from_inside_returns_zero() {
+    let ray = Ray {
+        origin: Vec3::new(0.0, 0.0, 0.0),
+        dir: Vec3::new(1.0, 0.0, 0.0),
+    };
+    assert_eq!(
+        ray.hit_box(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0)),
+        Some(0.0)
+    );
+}
+
+#[test]
+fn hit_axis_plane_finds_the_crossing() {
+    let ray = Ray {
+        origin: Vec3::new(1.0, 5.0, 2.0),
+        dir: Vec3::new(0.0, -1.0, 0.0),
+    };
+    let p = ray.hit_axis_plane(1, 0.0).unwrap();
+    assert!((p.x - 1.0).abs() < 1e-6 && p.y.abs() < 1e-6 && (p.z - 2.0).abs() < 1e-6);
+    // Parallel to the plane → no crossing.
+    assert!(ray.hit_axis_plane(0, 2.0).is_none());
+}
+
+// --- Scene (Phase B1) ---
+
+#[test]
+fn add_bar_selects_and_caps_at_max_shapes() {
+    let mut scene = Scene::default();
+    for i in 0..MAX_SHAPES + 3 {
+        scene.add_bar();
+        if i < MAX_SHAPES {
+            assert_eq!(scene.selected, Some(i));
+        }
+    }
+    assert_eq!(scene.shapes.len(), MAX_SHAPES);
+}
+
+#[test]
+fn added_bars_lie_inside_the_stage() {
+    let mut scene = Scene::default();
+    for _ in 0..MAX_SHAPES {
+        scene.add_bar();
+    }
+    for s in &scene.shapes {
+        assert!(s.center.x.abs() + s.half.x <= HALF_X + 1e-5);
+        assert!(s.center.y.abs() + s.half.y <= HALF_Y + 1e-5);
+        assert!(s.center.z.abs() + s.half.z <= HALF_Z + 1e-5);
+    }
+}
+
+#[test]
+fn delete_selected_removes_and_clears_selection() {
+    let mut scene = Scene::default();
+    scene.add_bar();
+    scene.add_bar();
+    scene.selected = Some(0);
+    scene.delete_selected();
+    assert_eq!(scene.shapes.len(), 1);
+    assert_eq!(scene.selected, None);
+    // Deleting with nothing selected is a no-op.
+    scene.delete_selected();
+    assert_eq!(scene.shapes.len(), 1);
+}
+
+#[test]
+fn pick_returns_the_nearest_hit_shape() {
+    let mut scene = Scene::default();
+    let half = Vec3::new(0.2, 0.2, 0.2);
+    scene.shapes.push(Shape {
+        center: Vec3::new(1.0, 0.0, 0.0), // far
+        half,
+    });
+    scene.shapes.push(Shape {
+        center: Vec3::new(-1.0, 0.0, 0.0), // near
+        half,
+    });
+    let ray = Ray {
+        origin: Vec3::new(-5.0, 0.0, 0.0),
+        dir: Vec3::new(1.0, 0.0, 0.0),
+    };
+    assert_eq!(scene.pick(&ray), Some(1));
+    // A ray past every shape hits nothing.
+    let miss = Ray {
+        origin: Vec3::new(-5.0, 5.0, 0.0),
+        dir: Vec3::new(1.0, 0.0, 0.0),
+    };
+    assert_eq!(scene.pick(&miss), None);
+}
+
+#[test]
+fn clamp_to_stage_pulls_shapes_back_inside() {
+    let mut s = Shape {
+        center: Vec3::new(10.0, -10.0, 0.0),
+        half: Vec3::new(0.4, 0.2, 0.2),
+    };
+    s.clamp_to_stage();
+    assert!((s.center.x - (HALF_X - 0.4)).abs() < 1e-5);
+    assert!((s.center.y - (-HALF_Y + 0.2)).abs() < 1e-5);
+    // Oversized halves clamp to the stage's own extents.
+    let mut big = Shape {
+        center: Vec3::new(0.0, 0.0, 0.0),
+        half: Vec3::new(99.0, 99.0, 99.0),
+    };
+    big.clamp_to_stage();
+    assert!(big.half.x <= HALF_X && big.half.y <= HALF_Y && big.half.z <= HALF_Z);
 }
