@@ -10,6 +10,7 @@ use super::style::{self, Theme};
 use super::visuals::colormap::ColorMapEditor;
 use super::visuals::draw::DrawState;
 use super::visuals::math_panel::MathPanelState;
+use super::visuals::render3d::StageView;
 use super::visuals::scope::ScopeMode;
 use super::visuals::{self, ViewData, ViewMode};
 use crate::colormap::ColorMap;
@@ -36,6 +37,8 @@ pub struct CymatikApp {
     scope_mode: ScopeMode,
     /// Per-stroke state for the draw-to-sound canvas.
     draw_state: DrawState,
+    /// Orbit camera + availability for the 3D stage viewport.
+    stage: StageView,
     math: MathPanelState,
     /// Drone toggle: keeps the gate open with no key held.
     hold: bool,
@@ -85,6 +88,7 @@ impl CymatikApp {
             view_mode: ViewMode::TwoD,
             scope_mode: ScopeMode::Wave,
             draw_state: DrawState::default(),
+            stage: StageView::default(),
             math: MathPanelState::default(),
             hold: false,
             keyboard_state: keyboard::KeyboardState::default(),
@@ -101,6 +105,11 @@ impl CymatikApp {
             cmap_editor: ColorMapEditor::default(),
             show_colors: false,
         }
+    }
+
+    /// Marks the 3D stage's GPU resources as ready (wgpu renderer active).
+    pub fn set_stage_available(&mut self, on: bool) {
+        self.stage.set_available(on);
     }
 
     /// Drains the audio→GUI ring, recomputes the feature vector + windows, and
@@ -137,6 +146,7 @@ impl CymatikApp {
             &mut self.params.voice.wavetable,
             &mut self.params.voice.waveform,
             &mut self.draw_state,
+            &mut self.stage,
             accent,
         );
     }

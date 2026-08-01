@@ -6,7 +6,9 @@
 mod app;
 mod controls;
 mod style;
-mod visuals;
+// Public so the integration tests under `tests/` can exercise the render3d
+// camera/mesh math (the rest of the GUI has no testable surface).
+pub mod visuals;
 
 use crate::audio;
 use crate::looper::LooperState;
@@ -25,6 +27,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]),
+        // The stage viewport (Phase B) renders raw wgpu inside the egui pass.
+        renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
     eframe::run_native(
@@ -32,6 +36,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         options,
         Box::new(move |cc| {
             style::fonts::install(&cc.egui_ctx);
+            let mut app = app;
+            app.set_stage_available(visuals::render3d::init(cc));
             Ok(Box::new(app))
         }),
     )
