@@ -1,5 +1,6 @@
 //! Builds the cpal output stream and renders the voice in the audio callback.
 
+use crate::dsp::stage::{StageBank, StageGrid};
 use crate::dsp::voice::Voice;
 use crate::edge::Edge;
 use crate::looper::{Looper, LooperState};
@@ -16,8 +17,10 @@ pub(super) fn build<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mut params_rx: Output<Params>,
+    mut stage_grid_rx: Output<StageGrid>,
     mut scope_tx: SampleProducer,
     mut looper_state_tx: Input<LooperState>,
+    mut stage_playhead_tx: Input<f32>,
 ) -> Result<(cpal::Stream, f32), Box<dyn std::error::Error>>
 where
     T: SizedSample + FromSample<f32>,
@@ -33,6 +36,7 @@ where
 
     let mut voice = Voice::new(sample_rate);
     let mut looper = Looper::new(sample_rate);
+    let mut stage = StageBank::new(sample_rate);
     // Audio-thread-local play state, edge-detected against the snapshot.
     let mut trigger_edge = Edge::default();
     let mut gate_open = false;
@@ -66,20 +70,36 @@ where
             // Publish looper display state for the GUI (wait-free).
             looper_state_tx.write(looper.state());
 
-            // Fast path: nothing can make sound — voice silent, delay dry, and
-            // the looper idle. Feed silence to the scope so it flatlines.
+            // Latest stage grid from the GUI (wait-free); the playhead sweeps
+            // it whether or not it currently sounds.
+            let grid = stage_grid_rx.read();
+            let stage_live = params.stage.level > 0.0 && (grid.has_content() || !stage.is_quiet());
+
+            // Fast path: nothing can make sound — voice silent, delay dry,
+            // looper idle, stage empty or muted. Feed silence to the scope so
+            // it flatlines; the stage playhead still keeps visual time.
             let voice_silent = !gate_open && !voice.is_active() && params.voice.delay_mix == 0.0;
-            if voice_silent && !looper.is_active() {
+            if voice_silent && !looper.is_active() && !stage_live {
+                let frames = output.len() / channels;
+                stage.advance_silent(frames, params.stage.loop_secs);
+                stage_playhead_tx.write(stage.playhead());
                 output.fill(T::from_sample(0.0f32));
-                for _ in 0..output.len() / channels {
+                for _ in 0..frames {
                     let _ = scope_tx.try_push(0.0);
                 }
                 return;
             }
 
             for frame in output.chunks_mut(channels) {
-                // Mix the playing loops under the live voice (and record it).
-                let mono = looper.process(voice.process());
+                // The stage voice sums beside the live voice; the looper mixes
+                // its playing loops under (and records) the live voice only.
+                let stage_out = if stage_live {
+                    stage.tick(grid, params.stage.loop_secs, &params.voice.wavetable)
+                        * params.stage.level
+                } else {
+                    0.0
+                };
+                let mono = looper.process(voice.process()) + stage_out;
                 // Push the mono sample to the GUI scope (drop on overrun).
                 let _ = scope_tx.try_push(mono);
                 let value = T::from_sample(mono);
@@ -87,6 +107,10 @@ where
                     *sample = value;
                 }
             }
+            if !stage_live {
+                stage.advance_silent(output.len() / channels, params.stage.loop_secs);
+            }
+            stage_playhead_tx.write(stage.playhead());
         },
         err_fn,
         None,

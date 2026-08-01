@@ -2,8 +2,9 @@
 
 Raw wgpu/WGSL rendering inside the egui pass, for the Phase B **stage**: the 3D
 box where placed shapes compose sound (Y = pitch, X = loop time, Z = timbre).
-Phase B0 built the empty, orbitable stage; Phase B1 adds placeable bars; the
-scene→sound rasterization follows in B2.
+Phase B0 built the empty, orbitable stage; B1 added placeable bars; B2 makes
+them sound — the scene rasterizes into a time × pitch grid played by
+`dsp::stage::StageBank` while the playhead plane sweeps the box.
 
 No math or engine crate — the camera and geometry are hand-written on purpose,
 in the same spirit as the hand-written DSP.
@@ -16,8 +17,9 @@ in the same spirit as the hand-written DSP.
   slab-method box hits, axis-plane crossings for dragging). Pure math,
   unit-tested in `tests/render3d.rs`.
 - **`scene.rs`** — the placed shapes: `Shape` (axis-aligned box, clamped to the
-  stage), `Scene` (add/select/delete, `MAX_SHAPES` cap matching the planned B2
-  voice bank, nearest-hit picking).
+  stage), `Scene` (add/select/delete, `MAX_SHAPES` cap, nearest-hit picking),
+  and `rasterize` — the shapes → `StageGrid` mapping (X → time columns, Y →
+  semitone bins, Z → per-cell timbre) published to the audio thread each frame.
 - **`mesh.rs`** — line-list vertices: the stage's 12 wireframe edges + dim
   floor grid (static), and `push_box_lines` reused for each shape (rebuilt per
   frame). Each vertex carries a `shade` that scales the tint's alpha; the
@@ -35,6 +37,10 @@ in the same spirit as the hand-written DSP.
 ## How it fits
 
 `gui::run` sets `eframe::Renderer::Wgpu` and calls `init`; `visuals` routes the
-`3D` / `both` view modes here. Everything happens GUI-side — the audio thread
-never touches geometry (the stage→sound path arrives in Phase B2 as a
-rasterized grid over the params `triple_buffer`).
+`3D` / `both` view modes here. The audio thread never touches geometry: each
+GUI frame rasterizes the scene into a `StageGrid` and publishes it over its own
+`triple_buffer`; `dsp::stage::StageBank` (in the audio callback) scans the
+column under its loop playhead and sums one oscillator per active semitone bin,
+morphing sine ↔ the drawn wavetable by each cell's timbre. The playhead
+position flows back audio→GUI (another `triple_buffer`) and is drawn as the
+sweeping plane; the toolbar's `loop`/`level` map to `params.stage`.

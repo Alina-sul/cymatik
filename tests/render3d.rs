@@ -2,6 +2,8 @@
 //! orbit camera, ray picking, the scene model, and the stage line mesh. The
 //! GPU side isn't exercised here — only the pure math beneath it.
 
+use cymatik::dsp::config;
+use cymatik::dsp::stage::StageGrid;
 use cymatik::gui::visuals::render3d::camera::{Mat4, OrbitCamera, Ray, Vec3};
 use cymatik::gui::visuals::render3d::mesh::{self, HALF_X, HALF_Y, HALF_Z};
 use cymatik::gui::visuals::render3d::scene::{MAX_SHAPES, Scene, Shape};
@@ -270,4 +272,74 @@ fn clamp_to_stage_pulls_shapes_back_inside() {
     };
     big.clamp_to_stage();
     assert!(big.half.x <= HALF_X && big.half.y <= HALF_Y && big.half.z <= HALF_Z);
+}
+
+// --- Rasterization (Phase B2) ---
+
+#[test]
+fn rasterize_empty_scene_yields_an_empty_grid() {
+    let mut grid = StageGrid::default();
+    grid.amp[1][1] = 1.0; // stale content must be cleared
+    Scene::default().rasterize(&mut grid);
+    assert!(!grid.has_content());
+}
+
+#[test]
+fn rasterize_covers_the_bar_footprint() {
+    let mut scene = Scene::default();
+    scene.shapes.push(Shape {
+        center: Vec3::new(0.0, 0.0, 0.0),
+        half: Vec3::new(0.4, 0.12, 0.12),
+    });
+    let mut grid = StageGrid::default();
+    scene.rasterize(&mut grid);
+
+    // The stage-center cell is covered…
+    let mid_col = config::STAGE_TIME_STEPS / 2;
+    let mid_bin = config::STAGE_PITCH_BINS / 2;
+    assert_eq!(grid.amp[mid_col][mid_bin], 1.0);
+    // …the center depth maps to the middle of the timbre range…
+    assert!((grid.timbre[mid_col][mid_bin] - 0.5).abs() < 1e-5);
+    // …and cells far outside the bar stay silent.
+    assert_eq!(grid.amp[0][mid_bin], 0.0);
+    assert_eq!(grid.amp[mid_col][0], 0.0);
+}
+
+#[test]
+fn rasterize_maps_depth_to_timbre_extremes() {
+    for (z, expected) in [(-HALF_Z + 0.2, 0.1), (HALF_Z - 0.2, 0.9)] {
+        let mut scene = Scene::default();
+        let mut shape = Shape {
+            center: Vec3::new(0.0, 0.0, z),
+            half: Vec3::new(0.3, 0.1, 0.2),
+        };
+        shape.clamp_to_stage();
+        scene.shapes.push(shape);
+        let mut grid = StageGrid::default();
+        scene.rasterize(&mut grid);
+        let mid_col = config::STAGE_TIME_STEPS / 2;
+        let mid_bin = config::STAGE_PITCH_BINS / 2;
+        assert!(
+            (grid.timbre[mid_col][mid_bin] - expected).abs() < 0.05,
+            "z {z} → timbre {}, expected ~{expected}",
+            grid.timbre[mid_col][mid_bin]
+        );
+    }
+}
+
+#[test]
+fn rasterize_handles_shapes_at_the_stage_edges() {
+    let mut scene = Scene::default();
+    // A bar pressed into the far top-right-back corner.
+    let mut shape = Shape {
+        center: Vec3::new(HALF_X, HALF_Y, HALF_Z),
+        half: Vec3::new(0.3, 0.1, 0.1),
+    };
+    shape.clamp_to_stage();
+    scene.shapes.push(shape);
+    let mut grid = StageGrid::default();
+    scene.rasterize(&mut grid); // must not panic / index out of range
+    let last_col = config::STAGE_TIME_STEPS - 1;
+    let last_bin = config::STAGE_PITCH_BINS - 1;
+    assert_eq!(grid.amp[last_col][last_bin], 1.0);
 }

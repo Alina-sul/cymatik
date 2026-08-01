@@ -14,6 +14,7 @@ pub mod camera;
 pub mod mesh;
 pub mod scene;
 
+use crate::params::StageControl;
 use bytemuck::{Pod, Zeroable};
 use camera::{OrbitCamera, Ray, Vec3};
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Rgba, Sense, Vec2};
@@ -44,6 +45,8 @@ struct DragMove {
 pub struct StageView {
     pub camera: OrbitCamera,
     pub scene: Scene,
+    /// The audio thread's loop position in `[0, 1)`, drawn as the sweep plane.
+    pub playhead: f32,
     /// The shape drag in progress, if any (`None` while orbiting).
     drag: Option<DragMove>,
     available: bool,
@@ -72,8 +75,9 @@ pub fn init(cc: &eframe::CreationContext<'_>) -> bool {
 }
 
 /// Fills the available area with the stage: the toolbar row, then the canvas
-/// with the wireframe box, the placed shapes, and orbit/move/select input.
-pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, accent: Color32) {
+/// with the wireframe box, the placed shapes, the sweeping playhead, and
+/// orbit/move/select input.
+pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, ctl: &mut StageControl, accent: Color32) {
     if !view.available {
         super::placeholder(
             ui,
@@ -84,7 +88,7 @@ pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, accent: Color32) {
         return;
     }
 
-    toolbar(ui, &mut view.scene);
+    toolbar(ui, &mut view.scene, ctl);
 
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), ui.available_height()),
@@ -107,6 +111,7 @@ pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, accent: Color32) {
         };
         mesh::push_box_lines(&mut shapes, s.center, s.half, shade);
     }
+    mesh::push_playhead_lines(&mut shapes, view.playhead);
 
     let tint = Rgba::from(accent);
     let uniforms = Uniforms {
@@ -119,9 +124,11 @@ pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, accent: Color32) {
     ));
 }
 
-/// The row above the canvas: add a bar; when a shape is selected, its size
-/// fields (full extents, not halves) and a delete button.
-fn toolbar(ui: &mut egui::Ui, scene: &mut Scene) {
+/// The row above the canvas: add a bar and the loop/level controls; when a
+/// shape is selected, its size fields (full extents, not halves) and delete.
+fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
+    use crate::dsp::config;
+
     ui.horizontal(|ui| {
         let at_cap = scene.shapes.len() >= scene::MAX_SHAPES;
         if ui
@@ -131,6 +138,25 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene) {
         {
             scene.add_bar();
         }
+
+        ui.separator();
+        ui.label("loop");
+        ui.add(
+            egui::DragValue::new(&mut ctl.loop_secs)
+                .speed(0.05)
+                .range(config::STAGE_LOOP_MIN_S..=config::STAGE_LOOP_MAX_S)
+                .suffix(" s")
+                .max_decimals(2),
+        )
+        .on_hover_text("seconds per playhead sweep");
+        ui.label("level");
+        ui.add(
+            egui::DragValue::new(&mut ctl.level)
+                .speed(0.01)
+                .range(config::LEVEL_MIN..=config::LEVEL_MAX)
+                .max_decimals(2),
+        )
+        .on_hover_text("stage output level");
 
         let mut delete = false;
         if let Some(shape) = scene.selected_mut() {
@@ -268,8 +294,9 @@ struct StageResources {
     shapes_buf: wgpu::Buffer,
 }
 
-/// Vertex capacity of `shapes_buf`: every shape is a 12-edge wireframe box.
-const SHAPES_BUF_CAPACITY: usize = scene::MAX_SHAPES * 24;
+/// Vertex capacity of `shapes_buf`: every shape is a 12-edge wireframe box,
+/// plus the playhead plane's outline.
+const SHAPES_BUF_CAPACITY: usize = scene::MAX_SHAPES * 24 + mesh::PLAYHEAD_VERTICES;
 
 impl StageResources {
     /// Builds the line pipeline, the stage + shape vertex buffers, and the

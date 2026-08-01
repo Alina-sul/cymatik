@@ -9,6 +9,7 @@
 
 mod stream;
 
+use crate::dsp::stage::StageGrid;
 use crate::looper::LooperState;
 use crate::params::Params;
 use crate::scope_buffer::SampleProducer;
@@ -16,14 +17,16 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use triple_buffer::{Input, Output};
 
 /// Opens the default output device and starts the synth stream. Consumes the
-/// receiving end of the parameter `triple_buffer`, the producer end of the
-/// audio→GUI sample ring, and the producer end of the looper-state buffer.
-/// Returns the running stream (keep it alive; dropping it stops audio) and the
-/// device sample rate in Hz.
+/// receiving ends of the parameter and stage-grid `triple_buffer`s, the
+/// producer end of the audio→GUI sample ring, and the producer ends of the
+/// looper-state and stage-playhead buffers. Returns the running stream (keep
+/// it alive; dropping it stops audio) and the device sample rate in Hz.
 pub fn start(
     params_rx: Output<Params>,
+    stage_grid_rx: Output<StageGrid>,
     scope_tx: SampleProducer,
     looper_state_tx: Input<LooperState>,
+    stage_playhead_tx: Input<f32>,
 ) -> Result<(cpal::Stream, f32), Box<dyn std::error::Error>> {
     let host = cpal::default_host();
     let device = host
@@ -35,16 +38,23 @@ pub fn start(
     println!("Output config: {config:?}");
 
     // Dispatch on the device's native sample format.
+    macro_rules! build {
+        ($t:ty) => {
+            stream::build::<$t>(
+                &device,
+                config.into(),
+                params_rx,
+                stage_grid_rx,
+                scope_tx,
+                looper_state_tx,
+                stage_playhead_tx,
+            )
+        };
+    }
     match config.sample_format() {
-        cpal::SampleFormat::F32 => {
-            stream::build::<f32>(&device, config.into(), params_rx, scope_tx, looper_state_tx)
-        }
-        cpal::SampleFormat::I16 => {
-            stream::build::<i16>(&device, config.into(), params_rx, scope_tx, looper_state_tx)
-        }
-        cpal::SampleFormat::U16 => {
-            stream::build::<u16>(&device, config.into(), params_rx, scope_tx, looper_state_tx)
-        }
+        cpal::SampleFormat::F32 => build!(f32),
+        cpal::SampleFormat::I16 => build!(i16),
+        cpal::SampleFormat::U16 => build!(u16),
         other => Err(format!("unsupported sample format: {other:?}").into()),
     }
 }

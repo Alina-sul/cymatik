@@ -11,6 +11,7 @@ use crate::colormap::ColorMap;
 use crate::dsp::config;
 use crate::dsp::osc::Waveform;
 use crate::measure::Features;
+use crate::params::StageControl;
 use draw::DrawState;
 use eframe::egui::{self, Color32, Vec2};
 use math_panel::MathPanelState;
@@ -59,6 +60,7 @@ pub fn views_and_math(
     waveform: &mut Waveform,
     draw_state: &mut DrawState,
     stage: &mut render3d::StageView,
+    stage_ctl: &mut StageControl,
     accent: Color32,
 ) {
     // The 2D scope carries its own wave/spectrum/draw toggle.
@@ -87,12 +89,14 @@ pub fn views_and_math(
 
     match view_mode {
         ViewMode::TwoD => sized(ui, views_h, draw_scope),
-        ViewMode::ThreeD => sized(ui, views_h, |ui| render3d::viewport(ui, stage, accent)),
+        ViewMode::ThreeD => sized(ui, views_h, |ui| {
+            render3d::viewport(ui, stage, stage_ctl, accent)
+        }),
         ViewMode::Both => {
             ui.columns(2, |cols| {
                 sized(&mut cols[0], views_h, draw_scope);
                 sized(&mut cols[1], views_h, |ui| {
-                    render3d::viewport(ui, stage, accent)
+                    render3d::viewport(ui, stage, stage_ctl, accent)
                 });
             });
         }
