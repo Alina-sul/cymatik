@@ -104,6 +104,12 @@ moving on.
   makes the sound; the synth demotes to a modifier. Cymatics/3D-sphere dropped. Design doc:
   `docs/design-shapes-to-sound.md` (PR #10). New roadmap: Phase A (2D draw→sound), B (3D
   sculpt→sound), C (several voices + modifier UI), D (physical realism, optional).
-- **Phase A (2D draw → sound) — in progress.** `Waveform::Wavetable` + `Osc::tick_wavetable`
+- **Phase A (2D draw → sound) — done.** `Waveform::Wavetable` + `Osc::tick_wavetable`
   (linear-interpolated, seamless-loop), a per-voice drawn `wavetable` in `VoiceParams`, and a
   `draw` scope mode (`gui/visuals/draw.rs`) whose sketched cycle *is* the oscillator's wave.
+  (PR #11)
+- **Phase B design decided (2026-08-01).** The 3D reading is the **stage**: a fixed box where
+  Y = pitch, X = loop time (sweeping playhead plane), Z = timbre (sine → drawn wavetable).
+  Shapes sound where the playhead crosses them; bounded polyphony (fixed voice bank) enters
+  scope for the stage voice. See `docs/design-shapes-to-sound.md` §2. Sub-phases: B0 wgpu
+  viewport · B1 shapes · B2 scene→grid→voice-bank · B3 integration.

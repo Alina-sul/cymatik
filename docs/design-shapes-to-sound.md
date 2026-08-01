@@ -1,8 +1,8 @@
 # Design: shapes → sound (the re-centering)
 
-> Status: **proposal, for discussion.** This document re-centers cymatik around
-> *sculpting shapes to make sound*, and revises the roadmap accordingly. Nothing
-> here is built yet; it exists to align before code.
+> Status: **adopted.** Phase A (2D draw → sound) is built (PR #11), and the 3D
+> reading this doc originally deferred is now decided: the **stage** model (§2,
+> 2026-08-01). The roadmap in §5 reflects both.
 
 ## 1. The shift
 
@@ -44,35 +44,59 @@ the 3D step; see §4.)
 - This is well-understood, immediately audible, and settles the plumbing: a
   **shape → audio-thread** path.
 
-### 3D — sculpt a form (decided at Phase B)
+### 3D — the stage (decided 2026-08-01)
 
-Two candidate readings, both keeping B's "shape is the sound" spirit:
+Building Phase A settled the question, and the answer is neither of the two
+candidates as written: not a sculpted-timbre surface, not bare
+vertices-as-knobs. The 3D space is a **stage** — a fixed box in which you place
+and shape objects, and *where* a shape sits is what it sounds like. Each axis
+carries one musical meaning:
 
-- **Contour → wavetable.** A path/cross-section over the 3D surface is read as one
-  cycle → wavetable. Sculpting the form reshapes the wave.
-- **Surface → spectrum (additive).** The form's radius-by-direction becomes a set
-  of harmonic amplitudes; bumps = partials. Sculpting adds/removes overtones.
+| Axis | Meaning |
+|---|---|
+| **Y** (height) | **Pitch** — log scale (semitones); a high shape is a high sound. |
+| **X** (length) | **Time within a loop** — a playhead plane sweeps along X and wraps. |
+| **Z** (depth) | **Timbre** — front = pure sine, back = bright: the voice morphs toward the *Phase A drawn wavetable*. |
 
-Or **C — vertices as partials** (each corner = one tone's pitch+level; the shape
-is a 3D mixer). We choose B-vs-C for 3D *after* building 2D, informed by how B
-feels. The **doc's job is to keep that decision open, not make it now.**
+**A shape sounds where the playhead crosses it.** The plane's cross-section with
+each shape says what plays right now: the cross-section's height gives the
+pitch(es), its vertical thickness a single tone vs. a cluster, its area the
+loudness.
+
+The musical vocabulary falls out directly:
+
+- a **bar along X** — one sustained tone;
+- a **tilted bar** — a glissando;
+- **blobs at different X** — a melody;
+- a **complex shape** — a chord / texture;
+- **several shapes** — layered loops (the looper's natural 3D home).
+
+Z is also where the two phases join: the wave you *draw* on the 2D canvas is the
+timbre a shape reaches as you push it deeper into the stage.
 
 ## 3. Staying real-time safe
 
-The audio thread never touches geometry. The GUI turns a shape into synthesis
-data and ships it over a lock-free channel, exactly like today's params:
+The audio thread never touches geometry. The GUI turns shapes into synthesis
+data and ships them over a lock-free channel, exactly like today's params:
 
 ```
-sculpt/draw (GUI) ──► wavetable [f32; N]  ──►(triple_buffer)──► audio thread
-                      + synth params                            (reads, no alloc)
+draw (GUI)  ──► wavetable [f32; 512] ──►(triple_buffer, in Params)──► audio thread
+stage (GUI) ──► grid [time × pitch]  ──►(triple_buffer)─────────────► voice bank
 ```
 
-- The **wavetable** (one cycle, fixed length, e.g. 512 samples) travels GUI→audio
-  in its own `triple_buffer` (kept out of `Params` so the per-frame copy stays
-  small). The oscillator interpolates it — allocation- and lock-free.
-- Synth params, gate, looper, etc. keep their existing channels.
-- Several voices = several wavetables/params; polyphony becomes a real question
-  here (currently a non-goal — revisit).
+- **2D (built, Phase A):** the drawn cycle travels inside `Params`
+  (`VoiceParams::wavetable`, 512 samples — folded into the existing snapshot
+  rather than a separate channel); `Osc::tick_wavetable` reads it with linear
+  interpolation — allocation- and lock-free.
+- **3D (Phase B):** the GUI rasterizes the scene into a fixed-size amplitude
+  grid `[time_steps × pitch_bins]`, plus a timbre value per cell from Z — a
+  spectrogram you sculpt. The audio thread scans the current time column and
+  feeds a **fixed, bounded voice bank** (sine↔wavetable morph per voice). No
+  allocation, no locks; the playhead position flows back audio→GUI so the
+  visual plane stays in sync.
+- **Polyphony is now in scope, bounded.** The stage inherently sounds several
+  pitches at once; the voice bank's fixed size is the cap. The *live keyboard*
+  voice stays monophonic as before.
 
 ## 4. What happens to the current app
 
@@ -94,24 +118,32 @@ supporting layer.
 
 | # | Name | Deliverable |
 |---|---|---|
-| **A** | **2D draw → sound** | A draw canvas; the drawn cycle becomes a wavetable oscillator (lock-free wavetable channel). Pure B. Immediately audible. |
-| **B** | **3D sculpt → sound** | A seed primitive with grabbable vertices; sculpting reshapes the sound. Decide B-vs-C reading here. Movable/orbitable camera. |
-| **C** | **Several voices + modifier UI** | Multiple shapes/voices; the synth chain becomes a collapsible modifier panel; layering ties into the looper. |
+| **A** ✅ | **2D draw → sound** | A draw canvas; the drawn cycle becomes a wavetable oscillator. Pure B. Immediately audible. (PR #11) |
+| **B** | **3D stage → sound** | The stage (§2): **B0** wgpu viewport (eframe wgpu backend, hand-written camera, the empty stage box) · **B1** placeable/editable shapes (bars/blobs, picking) · **B2** scene→grid→voice-bank playback with the sweeping playhead · **B3** integration, view toggle, docs, tests. Bounded polyphony arrives here. |
+| **C** | **Modifier UI + looper ties** | The synth chain becomes a collapsible modifier panel over the stage's output; stage loops meet the looper; per-shape settings. |
 | **D** | **Realism (optional)** | Physical/modal synthesis — the form's geometry sets its resonances. Real cymatics could live here. |
 
 ## 6. Open questions (decide as we go)
 
-1. **3D reading: B or C?** (Contour/surface = the sound, vs. vertices = tone
-   knobs.) — deferred to Phase B.
-2. **Polyphony.** Several voices implies more than one note at once — currently a
-   non-goal. How far do we take it?
-3. **Wavetable length / interpolation** (512? 1024? linear vs. cubic).
-4. **Interaction for sculpting** — click-drag vertices, add/remove points, symmetry
-   helpers; mouse-only or need modifier keys.
-5. **Does the drawn 2D wave loop seamlessly?** (endpoints must meet to avoid a
-   click each cycle — enforce or smooth.)
+1. ~~3D reading: B or C?~~ **Decided (2026-08-01): the stage** (§2) — placement
+   in a defined space *is* the sound; supersedes both earlier readings.
+2. ~~Polyphony.~~ **Decided: in scope, bounded** — a fixed voice bank for the
+   stage; the live keyboard voice stays monophonic.
+3. ~~Wavetable length / interpolation.~~ Settled in Phase A: 512 samples,
+   linear interpolation.
+4. ~~Seamless 2D loop.~~ Handled in Phase A (the table wraps by construction).
+5. **Interaction for shaping** — which primitives first (bars? blobs? free
+   forms), drag handles vs. vertex editing, snapping Y to semitones and X to
+   beats.
+6. **Grid resolution** — how many time steps and pitch bins; free pitch vs.
+   semitone-quantized.
+7. **Voice-bank size** — 8? 16? Governed by what stays comfortably real-time.
+8. **Loop length & tempo** — is the X sweep a fixed period, a tempo control, or
+   tied to the looper's loop length?
 
 ---
 
-**Next step if this lands:** build **Phase A (2D draw → sound)** — the smallest
-real slice of the new direction, and the one that proves the shape→audio path.
+**Next step:** build **Phase B0 — the wgpu viewport** (eframe wgpu backend,
+hand-written mat4 camera with orbit/zoom, the empty stage box in WGSL) on
+`phase/B0-stage-viewport`. Sound arrives at B2; B0 only has to render and
+orbit without touching the audio thread.
