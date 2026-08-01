@@ -1,9 +1,10 @@
 //! View modes and the visualization area (left column): the 2D scope/spectrum
-//! and math panel (Phase 3), with the 3D viewport still a placeholder (Phase 7).
+//! and math panel (Phase 3), and the 3D stage viewport (Phase B).
 
 pub mod colormap;
 pub mod draw;
 pub mod math_panel;
+pub mod render3d;
 pub mod scope;
 
 use crate::colormap::ColorMap;
@@ -57,6 +58,7 @@ pub fn views_and_math(
     table: &mut [f32; config::WAVETABLE_LEN],
     waveform: &mut Waveform,
     draw_state: &mut DrawState,
+    stage: &mut render3d::StageView,
     accent: Color32,
 ) {
     // The 2D scope carries its own wave/spectrum/draw toggle.
@@ -85,11 +87,13 @@ pub fn views_and_math(
 
     match view_mode {
         ViewMode::TwoD => sized(ui, views_h, draw_scope),
-        ViewMode::ThreeD => placeholder(ui, views_h, "3D — generative view", "Phase 7"),
+        ViewMode::ThreeD => sized(ui, views_h, |ui| render3d::viewport(ui, stage, accent)),
         ViewMode::Both => {
             ui.columns(2, |cols| {
                 sized(&mut cols[0], views_h, draw_scope);
-                placeholder(&mut cols[1], views_h, "3D — generative", "Phase 7");
+                sized(&mut cols[1], views_h, |ui| {
+                    render3d::viewport(ui, stage, accent)
+                });
             });
         }
     }
@@ -142,6 +146,7 @@ fn sized(ui: &mut egui::Ui, height: f32, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 /// A framed placeholder box with a vertically-centered title + subtitle.
+/// Also the stage viewport's fallback when the wgpu renderer is unavailable.
 fn placeholder(ui: &mut egui::Ui, height: f32, title: &str, subtitle: &str) {
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.set_min_size(Vec2::new(ui.available_width(), height));
