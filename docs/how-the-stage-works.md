@@ -80,6 +80,11 @@ With the mouse:
 
 - The **keyboard synth** still plays live on top — the stage loops underneath
   it, like a band you jam over.
+- The **control panel modifies the stage too**: the filter, drive, and delay
+  knobs on the right process the stage's sound exactly as they process the
+  live voice — close the filter and the whole sculpture darkens; add delay and
+  it echoes. (The envelope and keyboard remain live-voice-only — a loop has no
+  key press.)
 - The **2D `draw` view** is the stage's tone shop: whatever cycle you sketch
   there is what shapes morph into as you push them back.
 - The **scope, spectrum, and measurements** all show the *sum* of everything —

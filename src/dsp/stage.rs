@@ -13,6 +13,9 @@
 //! playhead crossing into a shape) don't click.
 
 use crate::dsp::config;
+use crate::dsp::filter::Biquad;
+use crate::dsp::fx::{self, Delay};
+use crate::dsp::voice::VoiceParams;
 
 /// One rasterized frame of the stage: per-cell amplitude and timbre.
 ///
@@ -141,6 +144,43 @@ impl StageBank {
     /// The per-sample playhead increment for a sweep of `loop_secs`.
     fn playhead_step(&self, loop_secs: f32) -> f32 {
         self.inv_sample_rate / loop_secs.max(1e-3)
+    }
+}
+
+/// The modifier chain applied to the stage voice (Phase C): the synth's
+/// post-source path — filter → drive → delay — driven by the *same*
+/// [`VoiceParams`] the control panel edits, so the knobs color the shapes'
+/// sound exactly as they color the live voice. (Envelope/keyboard stay
+/// live-voice-only: a loop has no note gate.)
+///
+/// [`VoiceParams`]: crate::dsp::voice::VoiceParams
+pub struct StageChain {
+    filter: Biquad,
+    delay: Delay,
+}
+
+impl StageChain {
+    /// Creates the chain for the given sample rate (Hz). The delay line
+    /// allocates here, before the stream starts — never in `process`.
+    pub fn new(sample_rate: f32) -> Self {
+        Self {
+            filter: Biquad::new(sample_rate),
+            delay: Delay::new(sample_rate),
+        }
+    }
+
+    /// Refreshes the filter coefficients from the shared params. Call once per
+    /// audio block, like `Voice::set_params`.
+    pub fn set_params(&mut self, p: &VoiceParams) {
+        self.filter.set(p.filter_type, p.cutoff_hz, p.resonance);
+    }
+
+    /// Processes one stage sample through filter → drive → delay.
+    pub fn process(&mut self, x: f32, p: &VoiceParams) -> f32 {
+        let filtered = self.filter.process(x);
+        let driven = fx::drive(filtered, p.drive);
+        self.delay
+            .process(driven, p.delay_time, p.delay_feedback, p.delay_mix)
     }
 }
 

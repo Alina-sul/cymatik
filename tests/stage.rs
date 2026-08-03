@@ -140,3 +140,61 @@ fn single_cell_sounds_only_in_its_column() {
     assert!(early.iter().any(|&s| s.abs() > 0.01));
     assert!(late.iter().all(|&s| s.abs() < 0.01));
 }
+
+// --- Modifier chain (Phase C) ---
+
+#[test]
+fn chain_lowpass_attenuates_a_high_row() {
+    use cymatik::dsp::stage::StageChain;
+    use cymatik::dsp::voice::VoiceParams;
+    use cymatik::measure::rms;
+
+    let bin = 40; // ~660 Hz, far above the closed cutoff below
+    let rms_with_cutoff = |cutoff: f32| {
+        let mut bank = StageBank::new(SR);
+        let mut chain = StageChain::new(SR);
+        let p = VoiceParams {
+            cutoff_hz: cutoff,
+            delay_mix: 0.0,
+            ..Default::default()
+        };
+        chain.set_params(&p);
+        let grid = row_grid(bin, 0.0);
+        // Settle the onset ramp + filter, then measure.
+        for _ in 0..4_800 {
+            chain.process(bank.tick(&grid, 1.0, &[]), &p);
+        }
+        let out: Vec<f32> = (0..SR as usize)
+            .map(|_| chain.process(bank.tick(&grid, 1.0, &[]), &p))
+            .collect();
+        rms(&out)
+    };
+    let open = rms_with_cutoff(20_000.0);
+    let closed = rms_with_cutoff(100.0);
+    assert!(
+        closed < open * 0.25,
+        "closed-filter rms {closed} not well below open {open}"
+    );
+}
+
+#[test]
+fn chain_delay_rings_after_the_stage_goes_quiet() {
+    use cymatik::dsp::stage::StageChain;
+    use cymatik::dsp::voice::VoiceParams;
+
+    // Wet-only mix: the output is exactly the echo.
+    let p = VoiceParams {
+        delay_time: 0.01,
+        delay_feedback: 0.0,
+        delay_mix: 1.0,
+        ..Default::default()
+    };
+    let mut chain = StageChain::new(SR);
+    chain.set_params(&p);
+    // A short burst, then silence: the echo must surface in the tail.
+    for _ in 0..480 {
+        chain.process(0.5, &p);
+    }
+    let tail: Vec<f32> = (0..960).map(|_| chain.process(0.0, &p)).collect();
+    assert!(tail.iter().any(|&s| s.abs() > 0.01), "no delay tail heard");
+}
