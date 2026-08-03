@@ -142,7 +142,7 @@ pub fn viewport(
         let alpha = if s.muted { MUTED_ALPHA } else { 1.0 };
         let partials = s.partials();
         let amps = filtered_partials(s.roughness, partials, &s.voice, freq, sample_rate);
-        let hull = envelope_hull(&s.voice.adsr);
+        let hull = envelope_hull(&s.voice);
         mesh::push_box_lines(
             &mut vertices,
             s.center,

@@ -35,6 +35,7 @@ is the actual signal you hear.
 | 7 | Each **wave-line** = a distinct **harmonic** | one partial of the tone | `dsp/form.rs` `filtered_partials`, `mesh.rs` `push_harmonic_surface`, `render3d/mod.rs` render loop | line `k` draws the k-th harmonic (k humps) at its **filtered** amplitude — so closing the filter visibly shrinks the upper lines, and roughness/depth set their strength/count. |
 | 7b | Each line's **amplitude hull** along X | the **envelope** (ADSR) | `dsp/form.rs` `envelope_hull` + `adsr_hull`, `mesh.rs` `push_harmonic_surface` | every harmonic line is scaled along the length by the envelope hull — attack rises, decay dips to sustain, release fades. *(Proportional, not literal loop-time.)* |
 | 8 | **Number** of wave-lines (depth-slices) | the **partial count** (from #5b) | `mesh.rs` `push_harmonic_surface` (`count` arg) | more depth = more partials = more lines you see *and* hear. |
+| 8b | The form's **ripple/undulation** along X | the **LFO** | `dsp/form.rs` `envelope_hull` (LFO branch) | when the LFO is on, the hull wobbles over the length — its rate sets how many ripples, its depth how deep. *(Amplitude-style ripple for any target; approximate, not per-target.)* |
 | 9 | Shape **color** | (display only) its pitch, via the color map | `render3d/mod.rs` render loop → `colormap::color_for_freq` | ties the stage to the editable pitch→color map. |
 | 10 | Shape **muted** | silenced (still drawn faint) | `scene.rs` `write_snapshot` (`present`), `mod.rs` `MUTED_ALPHA` | mute without deleting. |
 | 11 | Play a note (**✎ sketch** on) | a shape appears at that pitch | `keyboard.rs` note-ons → `app.rs` update → `scene.rs` `add_note_shape` | author the stage by playing. |
@@ -49,9 +50,13 @@ is); pitch comes from the **center**, not the span.
 
 Tracked here so the intent is explicit before code exists.
 
-| Visual | → Sound | Idea |
-| --- | --- | --- |
-| Surface **wobble/ripple** along X | the **LFO** | the wave surface undulates over the note as the LFO modulates it. |
+*(All the originally-planned mappings are now built — see the current table.
+Future refinements go here.)*
+
+- **Per-target LFO visuals** — pitch-LFO could bend the wave's frequency
+  (vibrato), filter-LFO its brightness, instead of the shared amplitude ripple.
+- **Literal loop-time envelope** — scale the hull to the note's real duration
+  (span × loop length) rather than a proportional A/D/S/R.
 
 **North star:** *every* control in the right panel visibly reshapes the form,
 because the form is the whole voice rendered.

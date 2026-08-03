@@ -241,3 +241,30 @@ fn form_profile_shows_the_envelope_hull() {
         "envelope did not shape the form's hull (plucky {plucky}, sustained {sustained})"
     );
 }
+
+#[test]
+fn lfo_adds_ripple_to_the_form_hull() {
+    use cymatik::dsp::form::envelope_hull;
+    use cymatik::dsp::lfo::LfoTarget;
+    use cymatik::dsp::voice::VoiceParams;
+    // The LFO makes the hull oscillate — many more direction changes (ripples)
+    // than the plain attack-decay-sustain-release shape.
+    let ripples = |target: LfoTarget| {
+        let v = VoiceParams {
+            lfo_target: target,
+            lfo_rate: 8.0,
+            lfo_depth: 1.0,
+            ..Default::default()
+        };
+        let h = envelope_hull(&v);
+        h.windows(3)
+            .filter(|w| (w[1] - w[0]).signum() != (w[2] - w[1]).signum())
+            .count()
+    };
+    assert!(
+        ripples(LfoTarget::Amp) > ripples(LfoTarget::Off) + 3,
+        "LFO did not ripple the hull ({} vs {})",
+        ripples(LfoTarget::Amp),
+        ripples(LfoTarget::Off)
+    );
+}

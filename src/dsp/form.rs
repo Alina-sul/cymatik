@@ -11,6 +11,7 @@ use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
 use crate::dsp::filter::Biquad;
 use crate::dsp::fx;
+use crate::dsp::lfo::LfoTarget;
 use crate::dsp::osc::Osc;
 use crate::dsp::voice::VoiceParams;
 
@@ -80,12 +81,21 @@ pub fn filtered_partials(
     amps
 }
 
-/// The envelope's amplitude hull sampled across a shape's length, for scaling
-/// the drawn harmonics along X (attack rises … release fades).
-pub fn envelope_hull(adsr: &AdsrParams) -> [f32; config::WAVETABLE_LEN] {
+/// The amplitude hull sampled across a shape's length, for scaling the drawn
+/// harmonics along X: the envelope (attack rises … release fades) times an
+/// **LFO ripple** — when the LFO is on, the surface undulates over the note,
+/// its rate setting how many ripples and its depth how deep.
+pub fn envelope_hull(voice: &VoiceParams) -> [f32; config::WAVETABLE_LEN] {
+    // Map the LFO rate (Hz) to a visible number of ripples across the length.
+    let ripples = (voice.lfo_rate * 0.4).clamp(1.0, 12.0);
     let mut hull = [0.0f32; config::WAVETABLE_LEN];
     for (i, h) in hull.iter_mut().enumerate() {
-        *h = adsr_hull(adsr, i as f32 / (config::WAVETABLE_LEN - 1) as f32);
+        let f = i as f32 / (config::WAVETABLE_LEN - 1) as f32;
+        let mut v = adsr_hull(&voice.adsr, f);
+        if voice.lfo_target != LfoTarget::Off {
+            v *= 1.0 - voice.lfo_depth * 0.4 * (1.0 - (std::f32::consts::TAU * ripples * f).cos());
+        }
+        *h = v;
     }
     hull
 }
