@@ -9,11 +9,12 @@ use crate::dsp::form::MAX_FORM_PARTIALS;
 use bytemuck::{Pod, Zeroable};
 
 /// Half-extent of the stage along X (time) — the long axis.
-pub const HALF_X: f32 = 1.5;
+pub const HALF_X: f32 = 2.0;
 /// Half-extent along Y (pitch).
-pub const HALF_Y: f32 = 1.0;
-/// Half-extent along Z (timbre).
-pub const HALF_Z: f32 = 1.0;
+pub const HALF_Y: f32 = 1.2;
+/// Half-extent along Z (depth) — deep, so a shape's partial wave-lines have
+/// room to spread.
+pub const HALF_Z: f32 = 1.8;
 /// Grid lines per direction on the floor (between the edges).
 const GRID_LINES: usize = 7;
 /// Alpha of the stage box edges.

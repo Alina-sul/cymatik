@@ -94,7 +94,7 @@ fn orbit_clamps_pitch_and_zoom_clamps_distance() {
     cam.zoom(-1e6);
     let far = cam.distance;
     assert!(near < far, "zoom in must end closer than zoom out");
-    assert!(near >= 2.0 - 1e-6 && far <= 15.0 + 1e-6);
+    assert!(near >= 2.5 - 1e-6 && far <= 22.0 + 1e-6);
 }
 
 /// The stage frame built in an arbitrary accent color.
@@ -525,5 +525,26 @@ fn depth_sets_the_partial_count_and_reshapes_the_wave() {
     assert!(
         diff > 0.1,
         "depth did not change the wave (max diff {diff})"
+    );
+}
+
+#[test]
+fn drive_brightens_the_form_partials() {
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, filtered_partials};
+    use cymatik::dsp::voice::VoiceParams;
+    // Drive adds upper harmonics: the higher partials grow relative to the
+    // fundamental when drive is applied (the form gets busier/brighter).
+    let ratio = |drive: f32| {
+        let v = VoiceParams {
+            drive,
+            cutoff_hz: 20_000.0,
+            ..Default::default()
+        };
+        let a = filtered_partials(0.2, MAX_FORM_PARTIALS, &v, 220.0, 48_000.0);
+        a[MAX_FORM_PARTIALS - 1] / a[0]
+    };
+    assert!(
+        ratio(0.9) > ratio(0.0) * 1.3,
+        "drive did not brighten the partials"
     );
 }

@@ -15,11 +15,11 @@ use crate::dsp::voice::VoiceParams;
 pub const MAX_SHAPES: usize = 16;
 
 /// A new bar's half-extents: long along X (time) — a sustained tone.
-pub const DEFAULT_HALF: Vec3 = Vec3::new(0.4, 0.12, 0.12);
+pub const DEFAULT_HALF: Vec3 = Vec3::new(0.55, 0.15, 0.25);
 
 /// A sketched (played) note's half-extents: a short event in time, one semitone
 /// tall (so its center reaches every pitch bin exactly), modest depth.
-const NOTE_HALF: Vec3 = Vec3::new(0.12, 0.02, 0.12);
+const NOTE_HALF: Vec3 = Vec3::new(0.16, 0.02, 0.22);
 
 /// Half-extent limits when resizing, per axis. The min is ~one pitch bin so a
 /// sketched note can sit centered on the lowest/highest semitone.

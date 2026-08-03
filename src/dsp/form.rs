@@ -18,8 +18,9 @@ use crate::dsp::voice::VoiceParams;
 /// Harmonics summed to build the wave; enough for an audibly bright top.
 const HARMONICS: usize = 16;
 
-/// The most partials a shape's depth can stack (one "wave-line" per partial).
-pub const MAX_FORM_PARTIALS: usize = 8;
+/// The most partials a shape's depth can stack (one "wave-line" per partial) —
+/// a deep shape is dense with harmonics.
+pub const MAX_FORM_PARTIALS: usize = 12;
 
 /// The number of partials a shape's depth (`half.z / HALF_Z`, 0…1) stacks:
 /// shallow = 1 (a pure tone, one line), full depth = [`MAX_FORM_PARTIALS`].
@@ -56,10 +57,11 @@ pub fn wavetable_from_form(roughness: f32, partials: usize) -> [f32; config::WAV
     table
 }
 
-/// Per-partial amplitudes **after the shape's low-pass**, for drawing each
-/// harmonic as its own wave-line: partial `k` = its `roughness` amplitude times
-/// the filter's magnitude at `k·freq_hz`, so closing the filter visibly shrinks
-/// the upper lines. Slots past `partials` are zero.
+/// Per-partial amplitudes **after the shape's tone shaping**, for drawing each
+/// harmonic as its own wave-line: partial `k` = its amplitude times the filter's
+/// magnitude at `k·freq_hz`, so closing the filter visibly shrinks the upper
+/// lines. **Drive** brightens the tilt (it adds upper harmonics), so a driven
+/// form grows its higher lines. Slots past `partials` are zero.
 pub fn filtered_partials(
     roughness: f32,
     partials: usize,
@@ -69,6 +71,8 @@ pub fn filtered_partials(
 ) -> [f32; MAX_FORM_PARTIALS] {
     let mut filter = Biquad::new(sample_rate);
     filter.set(voice.filter_type, voice.cutoff_hz, voice.resonance);
+    // Drive adds harmonics → treat it as extra spectral tilt for the visual.
+    let tilt = (roughness + voice.drive * 0.7).clamp(0.0, 1.0);
     let mut amps = [0.0f32; MAX_FORM_PARTIALS];
     for (k, amp) in amps
         .iter_mut()
@@ -76,7 +80,7 @@ pub fn filtered_partials(
         .take(partials.clamp(1, MAX_FORM_PARTIALS))
     {
         let harmonic = k + 1;
-        *amp = partial_amp(roughness, harmonic) * filter.magnitude(freq_hz * harmonic as f32);
+        *amp = partial_amp(tilt, harmonic) * filter.magnitude(freq_hz * harmonic as f32);
     }
     amps
 }
