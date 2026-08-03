@@ -1,6 +1,6 @@
 //! Builds the cpal output stream and renders the voice in the audio callback.
 
-use crate::dsp::stage::{StageBank, StageGrid};
+use crate::dsp::stage::{StageBank, StageChain, StageGrid};
 use crate::dsp::voice::Voice;
 use crate::edge::Edge;
 use crate::looper::{Looper, LooperState};
@@ -37,6 +37,7 @@ where
     let mut voice = Voice::new(sample_rate);
     let mut looper = Looper::new(sample_rate);
     let mut stage = StageBank::new(sample_rate);
+    let mut stage_chain = StageChain::new(sample_rate);
     // Audio-thread-local play state, edge-detected against the snapshot.
     let mut trigger_edge = Edge::default();
     let mut gate_open = false;
@@ -49,6 +50,7 @@ where
             // Latest control snapshot from the GUI (wait-free).
             let params = *params_rx.read();
             voice.set_params(&params.voice);
+            stage_chain.set_params(&params.voice);
             looper.apply_control(&params.looper);
 
             // A new note-on bumps the trigger: retrigger the envelope, but only
@@ -91,11 +93,21 @@ where
             }
 
             for frame in output.chunks_mut(channels) {
-                // The stage voice sums beside the live voice; the looper mixes
-                // its playing loops under (and records) the live voice only.
+                // The stage voice runs through its modifier chain (the synth's
+                // filter → drive → delay, same knobs) and sums beside the live
+                // voice; the looper mixes its playing loops under (and
+                // records) the live voice only. With the stage itself quiet
+                // the chain still processes silence so a delay tail rings out
+                // (the fast path above already requires a dry delay).
+                // Gain staging mirrors the voice: source → filter → drive →
+                // delay, with the stage level as the post-fader — so drive
+                // sees the signal hot enough to actually saturate, and muting
+                // the level also mutes the tail.
                 let stage_out = if stage_live {
-                    stage.tick(grid, params.stage.loop_secs, &params.voice.wavetable)
-                        * params.stage.level
+                    let raw = stage.tick(grid, params.stage.loop_secs, &params.voice.wavetable);
+                    stage_chain.process(raw, &params.voice) * params.stage.level
+                } else if params.voice.delay_mix > 0.0 {
+                    stage_chain.process(0.0, &params.voice) * params.stage.level
                 } else {
                     0.0
                 };
