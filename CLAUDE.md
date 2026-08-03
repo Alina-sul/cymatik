@@ -131,8 +131,10 @@ moving on.
   full brightness (per-vertex color pipeline; selection shown as a soft interior lattice),
   staggered-arpeggio add defaults, 3D is the default view, `docs/how-the-stage-works.md`.
   (PR #16) **Phase B complete.**
-- **Phase C0 (stage modifiers) — in progress.** `StageChain` in `dsp/stage.rs`: the stage
-  voice runs through the synth's filter → drive → delay using the same `VoiceParams` the
-  panel edits (the pivot's "synth demotes to a modifier" made audible); delay tails ring
-  out after the stage empties. Envelope/keyboard stay live-voice-only. Next: C1 collapsible
-  controls column · C2 stage↔looper ties + per-shape settings.
+- **Phase C0 (stage modifiers) — done.** `StageChain` in `dsp/stage.rs`: the stage voice
+  runs through the synth's filter → drive → delay using the same `VoiceParams` the panel
+  edits (the pivot's "synth demotes to a modifier" made audible); delay tails ring out
+  after the stage empties. Envelope/keyboard stay live-voice-only. (PR #17)
+- **Phase C1 (collapsible controls) — in progress.** A top-bar `⯇ controls` toggle hides the
+  right column (`app.rs`) so the visuals fill the window — "manage the sound by visuals only".
+  Next: C2 stage↔looper ties + per-shape settings.
