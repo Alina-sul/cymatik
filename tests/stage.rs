@@ -195,3 +195,30 @@ fn render_tone_cycle_follows_the_filter() {
         "filter did not shape the form"
     );
 }
+
+#[test]
+fn form_profile_shows_the_envelope_hull() {
+    use cymatik::dsp::form::render_form_profile;
+    use cymatik::dsp::voice::VoiceParams;
+    // A plucky envelope (no sustain, quick release) empties the back half of
+    // the form; a sustained one keeps it full.
+    let second_half_rms = |attack: f32, sustain: f32, release: f32| {
+        let mut v = VoiceParams {
+            waveform: cymatik::dsp::osc::Waveform::Wavetable,
+            wavetable: cymatik::dsp::form::wavetable_from_roughness(0.0),
+            ..Default::default()
+        };
+        v.adsr.attack = attack;
+        v.adsr.decay = 0.1;
+        v.adsr.sustain = sustain;
+        v.adsr.release = release;
+        let p = render_form_profile(&v, 220.0, SR);
+        rms(&p[p.len() / 2..])
+    };
+    let plucky = second_half_rms(0.005, 0.0, 0.05);
+    let sustained = second_half_rms(0.005, 0.9, 0.4);
+    assert!(
+        sustained > plucky * 2.0,
+        "envelope did not shape the form's hull (plucky {plucky}, sustained {sustained})"
+    );
+}

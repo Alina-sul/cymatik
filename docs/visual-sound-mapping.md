@@ -32,6 +32,7 @@ is the actual signal you hear.
 | 5 | **Roughness** (Form slider) | the shape's **waveform** (its outline) | `dsp/form.rs` `wavetable_from_roughness`, `scene.rs` `Shape::set_roughness` | smooth form = pure sine; jagged = harmonics toward a bright saw. |
 | 6 | The whole **right panel** (osc/filter/env/fx/mix) | the selected shape's **voice** | `app.rs` `draw_right` → `controls/mod.rs` `right_column` → `controls/sound/mod.rs` `ui` | a shape is a full `Voice`; selecting it points the panel at it. |
 | 7 | The **drawn wave** on the shape | the shape's **actual tone** (osc → filter → drive) | `dsp/form.rs` `render_tone_cycle`, `mesh.rs` `push_wave_lines`, `render3d/mod.rs` render loop | the form shows what you *hear*, not the raw table — so filter/drive/roughness visibly reshape it. |
+| 7b | The form's **amplitude hull** along X | the **envelope** (ADSR) | `dsp/form.rs` `render_form_profile` + `adsr_hull` | the drawn tone is scaled by the envelope's hull across the length — attack rises, decay dips to sustain, release fades — so each envelope knob reshapes the form's outline. *(Hull is proportional, not literal loop-time.)* |
 | 8 | The wave swept across **depth** (Z) | *(visual only for now)* | `mesh.rs` `push_wave_lines` (`WAVE_SLICES`) | makes the flat wave read as a 3D form. *Planned:* becomes harmonic depth (§Planned). |
 | 9 | Shape **color** | (display only) its pitch, via the color map | `render3d/mod.rs` render loop → `colormap::color_for_freq` | ties the stage to the editable pitch→color map. |
 | 10 | Shape **muted** | silenced (still drawn faint) | `scene.rs` `write_snapshot` (`present`), `mod.rs` `MUTED_ALPHA` | mute without deleting. |
@@ -49,7 +50,6 @@ Tracked here so the intent is explicit before code exists.
 
 | Visual | → Sound | Idea |
 | --- | --- | --- |
-| Form's **amplitude hull along X** | the **envelope** over the note | the drawn form spans the note's *duration*, its outline rising on attack and fading on release — so a plucky vs. sustained note *looks* different along its length. |
 | Surface **wobble/ripple** along X | the **LFO** | the wave surface undulates over the note as the LFO modulates it. |
 | **Depth (Z)** richness / extra wave-lines | **added harmonics** (a second wave) | "several waves together = richer sound": pushing the form deeper stacks partials, so a deeper/thicker form genuinely sounds fuller — the 3D-ness becomes *sonic*, not decorative. |
 

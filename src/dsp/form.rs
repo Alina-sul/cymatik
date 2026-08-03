@@ -8,6 +8,7 @@
 //! disagree.
 
 use crate::dsp::config;
+use crate::dsp::env::AdsrParams;
 use crate::dsp::filter::Biquad;
 use crate::dsp::fx;
 use crate::dsp::osc::Osc;
@@ -15,6 +16,55 @@ use crate::dsp::voice::VoiceParams;
 
 /// Harmonics summed to build the wave; enough for an audibly bright top.
 const HARMONICS: usize = 16;
+
+/// Carrier cycles drawn across a shape's length, under its envelope hull.
+const FORM_CYCLES: f32 = 4.0;
+
+/// The full **form profile** drawn across a shape's length: its tone cycle
+/// (osc → filter → drive) repeated `FORM_CYCLES` times, each point scaled by
+/// the envelope's amplitude hull (attack rises, decay dips to sustain, then a
+/// release fade) — so the outline shows the note over time and *every* voice
+/// stage (tone + envelope) reshapes the form. Values in `[-1, 1]`.
+pub fn render_form_profile(
+    voice: &VoiceParams,
+    freq_hz: f32,
+    sample_rate: f32,
+) -> [f32; config::WAVETABLE_LEN] {
+    let tone = render_tone_cycle(voice, freq_hz, sample_rate);
+    let mut profile = [0.0f32; config::WAVETABLE_LEN];
+    for (i, p) in profile.iter_mut().enumerate() {
+        let f = i as f32 / (config::WAVETABLE_LEN - 1) as f32;
+        // Carrier: sample the tone cycle, wrapping `FORM_CYCLES` times.
+        let phase = (f * FORM_CYCLES).fract();
+        let idx = ((phase * tone.len() as f32) as usize).min(tone.len() - 1);
+        *p = tone[idx] * adsr_hull(&voice.adsr, f);
+    }
+    profile
+}
+
+/// The envelope's amplitude hull at normalized position `f` (0 = note start,
+/// 1 = end) — attack `0→1`, decay `1→sustain`, a sustain hold, then release
+/// `sustain→0`. The A/D/R *times* set the segment widths (a longer attack is a
+/// wider rise), so each envelope knob visibly reshapes the drawn form.
+fn adsr_hull(a: &AdsrParams, f: f32) -> f32 {
+    // A sustain-hold width so the level is always visible even at 0 times.
+    let hold = 0.25 * (a.attack + a.decay + a.release).max(0.1);
+    let total = a.attack + a.decay + hold + a.release;
+    if total <= 0.0 {
+        return a.sustain;
+    }
+    let t = f * total;
+    if t < a.attack {
+        t / a.attack // 0 → 1
+    } else if t < a.attack + a.decay {
+        1.0 + (a.sustain - 1.0) * (t - a.attack) / a.decay // 1 → sustain
+    } else if t < a.attack + a.decay + hold {
+        a.sustain // hold
+    } else {
+        let into_release = t - a.attack - a.decay - hold;
+        a.sustain * (1.0 - into_release / a.release.max(1e-6)) // sustain → 0
+    }
+}
 
 /// Renders one steady-state cycle of a voice's **tone** — its wavetable read at
 /// `freq_hz` and run through the same filter and drive the audio thread uses —
