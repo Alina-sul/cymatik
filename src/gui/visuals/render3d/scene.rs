@@ -20,14 +20,29 @@ pub const HALF_RANGE: (f32, f32) = (0.05, 1.0);
 /// One placed shape: an axis-aligned box, `center ± half`.
 ///
 /// The position is the music (X = when, Y = pitch, Z = timbre); the extents
-/// are the articulation (length = duration, height = cluster spread).
+/// are the articulation (length = duration, height = cluster spread); `level`
+/// is its volume in the mix and `muted` silences it without deleting it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub center: Vec3,
     pub half: Vec3,
+    /// Output level of this shape's cells (0–1).
+    pub level: f32,
+    /// When true the shape is skipped in `rasterize` (silent) but still drawn.
+    pub muted: bool,
 }
 
 impl Shape {
+    /// A shape at `center` with half-extents `half`, full level, unmuted.
+    pub fn new(center: Vec3, half: Vec3) -> Self {
+        Self {
+            center,
+            half,
+            level: 1.0,
+            muted: false,
+        }
+    }
+
     /// Clamps the shape so it lies fully inside the stage box.
     pub fn clamp_to_stage(&mut self) {
         self.half.x = self.half.x.clamp(HALF_RANGE.0, HALF_X);
@@ -67,11 +82,30 @@ impl Scene {
         }
         let i = self.shapes.len() as f32;
         let slot = (self.shapes.len() % 4) as f32;
-        let mut shape = Shape {
-            center: Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
-            half: DEFAULT_HALF,
-        };
+        let mut shape = Shape::new(
+            Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
+            DEFAULT_HALF,
+        );
         shape.clamp_to_stage();
+        self.push_selected(shape);
+    }
+
+    /// Duplicates the selected shape (nudged up and back in time so the copy is
+    /// visible) and selects the copy. No-op with nothing selected or at the cap.
+    pub fn duplicate_selected(&mut self) {
+        let Some(i) = self.selected else { return };
+        if self.shapes.len() >= MAX_SHAPES {
+            return;
+        }
+        let mut copy = self.shapes[i];
+        copy.center.x += DEFAULT_HALF.x;
+        copy.center.y += 0.15;
+        copy.clamp_to_stage();
+        self.push_selected(copy);
+    }
+
+    /// Pushes `shape` and selects it. Assumes the cap was already checked.
+    fn push_selected(&mut self, shape: Shape) {
         self.shapes.push(shape);
         self.selected = Some(self.shapes.len() - 1);
     }
@@ -81,6 +115,12 @@ impl Scene {
         if let Some(i) = self.selected.take() {
             self.shapes.remove(i);
         }
+    }
+
+    /// Removes every shape and clears the selection.
+    pub fn clear(&mut self) {
+        self.shapes.clear();
+        self.selected = None;
     }
 
     /// The selected shape, mutably.
@@ -98,13 +138,16 @@ impl Scene {
             .map(|(i, _)| i)
     }
 
-    /// Rasterizes the shapes into `grid`: every cell a shape covers gets full
-    /// amplitude, and the shape's depth becomes the cell's timbre (front of
-    /// stage = 0 = sine, back = 1 = the drawn wavetable). Overlaps keep the
-    /// later shape's timbre.
+    /// Rasterizes the shapes into `grid`: every cell a shape covers gets that
+    /// shape's level, and its depth becomes the cell's timbre (front of stage
+    /// = 0 = sine, back = 1 = the drawn wavetable). Muted shapes are skipped;
+    /// overlaps keep the later shape's level and timbre.
     pub fn rasterize(&self, grid: &mut StageGrid) {
         *grid = StageGrid::default();
         for s in &self.shapes {
+            if s.muted || s.level <= 0.0 {
+                continue;
+            }
             let (c0, c1) = span(
                 s.center.x - s.half.x,
                 s.center.x + s.half.x,
@@ -120,7 +163,7 @@ impl Scene {
             let timbre = (s.center.z + HALF_Z) / (2.0 * HALF_Z);
             for col in c0..=c1 {
                 for bin in b0..=b1 {
-                    grid.amp[col][bin] = 1.0;
+                    grid.amp[col][bin] = s.level;
                     grid.timbre[col][bin] = timbre;
                 }
             }
