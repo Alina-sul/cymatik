@@ -28,8 +28,12 @@ const SELECTION_MESH_ALPHA: f32 = 0.45;
 const SELECTION_RINGS: usize = 3;
 /// Points sampled along a shape's waveform trace.
 const WAVE_SAMPLES: usize = 64;
-/// Vertices `push_wave_lines` appends: a polyline of `WAVE_SAMPLES` points.
-pub const WAVE_VERTICES: usize = (WAVE_SAMPLES - 1) * 2;
+/// Depth slices the waveform is swept across — several wave-lines make the flat
+/// wave read as a 3D form.
+const WAVE_SLICES: usize = 5;
+/// Vertices `push_wave_lines` appends: `WAVE_SLICES` polylines of `WAVE_SAMPLES`
+/// points, plus one closing rib line per sample across the slices.
+pub const WAVE_VERTICES: usize = WAVE_SLICES * (WAVE_SAMPLES - 1) * 2 + WAVE_SAMPLES * 2;
 /// Vertices `push_playhead_lines` appends (4 lines).
 pub const PLAYHEAD_VERTICES: usize = 8;
 /// Vertices `push_stage_lines` appends: 12 edges + the floor grid.
@@ -136,10 +140,12 @@ pub fn push_stage_lines(out: &mut Vec<Vertex>, accent: [f32; 3]) {
     }
 }
 
-/// Appends a polyline tracing `table` (one wave cycle, values in `[-1, 1]`)
-/// across the shape's box in `color`: X spans the box length, Y the amplitude
-/// (scaled to the box height), drawn on the box's front face — so the shape's
-/// silhouette *is* its sound. A smooth wave reads round, a rough one spiky.
+/// Appends the shape's waveform as a **3D surface** in `color`: the wave
+/// (`table`, one cycle in `[-1, 1]`) is drawn as `WAVE_SLICES` polylines swept
+/// across the box's depth, tied together with rib lines — so the shape's form
+/// *is* its sound. X spans the length, Y the amplitude (to the box height), Z
+/// the depth. A smooth wave reads as a rounded ridge, a rough one as a spiky
+/// crest.
 pub fn push_wave_lines(
     out: &mut Vec<Vertex>,
     center: Vec3,
@@ -150,23 +156,42 @@ pub fn push_wave_lines(
     if table.len() < 2 {
         return;
     }
-    let z = center.z - half.z; // front face
-    let point = |i: usize| -> [f32; 3] {
+    // Position of wave sample `i` at depth slice `s`.
+    let point = |i: usize, s: usize| -> [f32; 3] {
         let f = i as f32 / (WAVE_SAMPLES - 1) as f32;
         let idx = ((f * table.len() as f32) as usize).min(table.len() - 1);
+        let zf = if WAVE_SLICES > 1 {
+            s as f32 / (WAVE_SLICES - 1) as f32
+        } else {
+            0.5
+        };
         [
             center.x - half.x + f * 2.0 * half.x,
             center.y + table[idx].clamp(-1.0, 1.0) * half.y,
-            z,
+            center.z - half.z + zf * 2.0 * half.z,
         ]
     };
-    for i in 0..WAVE_SAMPLES - 1 {
+    // Each depth slice: a polyline of the wave.
+    for s in 0..WAVE_SLICES {
+        for i in 0..WAVE_SAMPLES - 1 {
+            out.push(Vertex {
+                pos: point(i, s),
+                color,
+            });
+            out.push(Vertex {
+                pos: point(i + 1, s),
+                color,
+            });
+        }
+    }
+    // Ribs across the depth at each sample, tying the slices into a surface.
+    for i in 0..WAVE_SAMPLES {
         out.push(Vertex {
-            pos: point(i),
+            pos: point(i, 0),
             color,
         });
         out.push(Vertex {
-            pos: point(i + 1),
+            pos: point(i, WAVE_SLICES - 1),
             color,
         });
     }

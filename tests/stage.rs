@@ -159,3 +159,39 @@ fn wavetable_from_roughness_gets_brighter() {
     };
     assert!(centroid(1.0) > centroid(0.0) * 1.5);
 }
+
+#[test]
+fn render_tone_cycle_follows_the_filter() {
+    use cymatik::dsp::filter::FilterType;
+    use cymatik::dsp::form::render_tone_cycle;
+    use cymatik::dsp::voice::VoiceParams;
+    use cymatik::measure::rms;
+    // A rough (bright) wave through a near-closed low-pass loses amplitude vs
+    // a wide-open one — the drawn form tracks the filter, not the raw table.
+    let base = VoiceParams {
+        waveform: cymatik::dsp::osc::Waveform::Wavetable,
+        wavetable: cymatik::dsp::form::wavetable_from_roughness(1.0),
+        filter_type: FilterType::Low,
+        ..Default::default()
+    };
+    let open = render_tone_cycle(
+        &VoiceParams {
+            cutoff_hz: 20_000.0,
+            ..base
+        },
+        220.0,
+        SR,
+    );
+    let closed = render_tone_cycle(
+        &VoiceParams {
+            cutoff_hz: 200.0,
+            ..base
+        },
+        220.0,
+        SR,
+    );
+    assert!(
+        rms(&closed) < rms(&open) * 0.9,
+        "filter did not shape the form"
+    );
+}
