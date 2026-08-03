@@ -148,5 +148,10 @@ moving on.
   (`right_column` takes `Option<&mut VoiceParams>`; pitch/noise/drone hidden while editing a
   shape). **⌥-drag** in the viewport resizes a shape (length = duration, height = pitch
   span), synced with the toolbar size fields. Branch `phase/E1-shape-voices`. Design +
-  memory: `stage-shape-as-voice`. Remaining E steps: form→wavetable
-  (silhouette/palette/roughness) · sketch mode.
+  memory: `stage-shape-as-voice`.
+- **Phase E form→sound (roughness) — in progress.** `dsp/form.rs`
+  `wavetable_from_roughness`: a shape's `roughness` (0 smooth → 1 jagged) generates one cycle
+  of its waveform (sine → bright saw); `Shape::set_roughness` regenerates `voice.wavetable`.
+  A "Form" group (Roughness slider) replaces the waveform picker for shapes; the shape's
+  wave is traced on its box in the viewport (`mesh::push_wave_lines`) so its look = its tone.
+  Branch `phase/E-form-roughness`. Next: shape-type palette (orb/crystal/…) · sketch mode.

@@ -5,6 +5,7 @@
 use super::camera::{Ray, Vec3};
 use super::mesh::{HALF_X, HALF_Y, HALF_Z};
 use crate::dsp::config;
+use crate::dsp::form::wavetable_from_roughness;
 use crate::dsp::osc::Waveform;
 use crate::dsp::stage::{ShapeVoice, StageSnapshot, bin_freq};
 use crate::dsp::voice::VoiceParams;
@@ -31,20 +32,39 @@ pub struct Shape {
     pub half: Vec3,
     /// When true the shape is skipped (silent) but still drawn.
     pub muted: bool,
+    /// Smooth (0) → jagged (1). Generates the shape's waveform (its silhouette)
+    /// and drives how bright/harsh it sounds; kept in sync with `voice.wavetable`.
+    pub roughness: f32,
     /// The shape's full synth voice. Its `freq_hz` is overwritten from the
-    /// shape's height when the snapshot is built.
+    /// shape's height, and its `wavetable` from `roughness`, when built.
     pub voice: VoiceParams,
 }
 
 impl Shape {
-    /// A shape at `center` with half-extents `half`, a default voice, unmuted.
+    /// A shape at `center` with half-extents `half`, a default (smooth) voice,
+    /// unmuted. Its waveform comes from its `roughness` (0 → sine).
     pub fn new(center: Vec3, half: Vec3) -> Self {
+        // The form's outline is the wave: start smooth (a pure sine).
+        let voice = VoiceParams {
+            waveform: Waveform::Wavetable,
+            wavetable: wavetable_from_roughness(0.0),
+            ..VoiceParams::default()
+        };
         Self {
             center,
             half,
             muted: false,
-            voice: VoiceParams::default(),
+            roughness: 0.0,
+            voice,
         }
+    }
+
+    /// Sets the roughness and regenerates the waveform (its silhouette). Call
+    /// whenever roughness changes — from the panel slider or a ⇧-drag in depth.
+    pub fn set_roughness(&mut self, roughness: f32) {
+        self.roughness = roughness.clamp(0.0, 1.0);
+        self.voice.wavetable = wavetable_from_roughness(self.roughness);
+        self.voice.waveform = Waveform::Wavetable;
     }
 
     /// Resizes the length half-extent, scaling the voice's envelope times with
@@ -99,18 +119,16 @@ impl Scene {
     /// an overlapping stack. They sit toward the **back** (high timbre) so the
     /// bar's `waveform` is heard immediately; drag it forward to soften toward
     /// a pure sine.
-    pub fn add_bar(&mut self, waveform: Waveform) {
+    pub fn add_bar(&mut self) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
         }
         let i = self.shapes.len() as f32;
         let slot = (self.shapes.len() % 4) as f32;
-        let z = HALF_Z - DEFAULT_HALF.z; // back of the stage → waveform voiced
         let mut shape = Shape::new(
-            Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, z),
+            Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
             DEFAULT_HALF,
         );
-        shape.voice.waveform = waveform;
         shape.clamp_to_stage();
         self.push_selected(shape);
     }

@@ -219,7 +219,7 @@ fn hit_axis_plane_finds_the_crossing() {
 fn add_bar_selects_and_caps_at_max_shapes() {
     let mut scene = Scene::default();
     for i in 0..MAX_SHAPES + 3 {
-        scene.add_bar(Waveform::Sine);
+        scene.add_bar();
         if i < MAX_SHAPES {
             assert_eq!(scene.selected, Some(i));
         }
@@ -231,7 +231,7 @@ fn add_bar_selects_and_caps_at_max_shapes() {
 fn added_bars_lie_inside_the_stage() {
     let mut scene = Scene::default();
     for _ in 0..MAX_SHAPES {
-        scene.add_bar(Waveform::Sine);
+        scene.add_bar();
     }
     for s in &scene.shapes {
         assert!(s.center.x.abs() + s.half.x <= HALF_X + 1e-5);
@@ -243,8 +243,8 @@ fn added_bars_lie_inside_the_stage() {
 #[test]
 fn delete_selected_removes_and_clears_selection() {
     let mut scene = Scene::default();
-    scene.add_bar(Waveform::Sine);
-    scene.add_bar(Waveform::Sine);
+    scene.add_bar();
+    scene.add_bar();
     scene.selected = Some(0);
     scene.delete_selected();
     assert_eq!(scene.shapes.len(), 1);
@@ -388,8 +388,8 @@ fn muted_shape_leaves_its_slot_absent() {
 #[test]
 fn clear_removes_everything() {
     let mut scene = Scene::default();
-    scene.add_bar(Waveform::Sine);
-    scene.add_bar(Waveform::Sine);
+    scene.add_bar();
+    scene.add_bar();
     scene.clear();
     assert!(scene.shapes.is_empty());
     assert_eq!(scene.selected, None);
@@ -398,7 +398,7 @@ fn clear_removes_everything() {
 #[test]
 fn duplicate_copies_the_selection_and_selects_the_copy() {
     let mut scene = Scene::default();
-    scene.add_bar(Waveform::Sine);
+    scene.add_bar();
     scene.shapes[0].voice.master = 0.3;
     scene.duplicate_selected();
     assert_eq!(scene.shapes.len(), 2);
@@ -413,23 +413,39 @@ fn duplicate_copies_the_selection_and_selects_the_copy() {
     assert_eq!(scene.shapes.len(), 2);
 }
 
-// --- Per-shape voice (Phase E) ---
+// --- Form → sound (Phase E) ---
 
 #[test]
-fn new_bar_captures_the_current_waveform() {
-    let mut scene = Scene::default();
-    scene.add_bar(Waveform::Square);
-    assert_eq!(scene.shapes[0].voice.waveform, Waveform::Square);
+fn a_new_shape_is_a_smooth_wavetable_voice() {
+    let scene = {
+        let mut s = Scene::default();
+        s.add_bar();
+        s
+    };
+    // Its tone is its form: the oscillator reads the generated wavetable.
+    assert_eq!(scene.shapes[0].voice.waveform, Waveform::Wavetable);
+    assert_eq!(scene.shapes[0].roughness, 0.0);
 }
 
 #[test]
-fn shape_waveform_flows_into_the_snapshot() {
+fn roughness_reshapes_the_wave_and_flows_into_the_snapshot() {
+    let mut shape = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.1));
+    let smooth = shape.voice.wavetable;
+    shape.set_roughness(1.0);
+    let rough = shape.voice.wavetable;
+    // A jagged form makes a different (harmonically richer) wave.
+    let diff = smooth
+        .iter()
+        .zip(&rough)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(diff > 0.1, "roughness changed nothing (max diff {diff})");
+
     let mut scene = Scene::default();
-    scene.add_bar(Waveform::Saw);
+    scene.shapes.push(shape);
     let mut snap = StageSnapshot::default();
     scene.write_snapshot(&mut snap);
-    assert!(snap.voices[0].present);
-    assert_eq!(snap.voices[0].params.waveform, Waveform::Saw);
+    assert_eq!(snap.voices[0].params.wavetable, rough);
 }
 
 #[test]

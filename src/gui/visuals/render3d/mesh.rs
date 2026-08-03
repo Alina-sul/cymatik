@@ -26,6 +26,10 @@ const PLAYHEAD_ALPHA: f32 = 0.8;
 const SELECTION_MESH_ALPHA: f32 = 0.45;
 /// Interior rings per axis in the selection lattice.
 const SELECTION_RINGS: usize = 3;
+/// Points sampled along a shape's waveform trace.
+const WAVE_SAMPLES: usize = 64;
+/// Vertices `push_wave_lines` appends: a polyline of `WAVE_SAMPLES` points.
+pub const WAVE_VERTICES: usize = (WAVE_SAMPLES - 1) * 2;
 /// Vertices `push_playhead_lines` appends (4 lines).
 pub const PLAYHEAD_VERTICES: usize = 8;
 /// Vertices `push_stage_lines` appends: 12 edges + the floor grid.
@@ -129,6 +133,42 @@ pub fn push_stage_lines(out: &mut Vec<Vertex>, accent: [f32; 3]) {
             out.push(Vertex { pos: a, color });
             out.push(Vertex { pos: b, color });
         }
+    }
+}
+
+/// Appends a polyline tracing `table` (one wave cycle, values in `[-1, 1]`)
+/// across the shape's box in `color`: X spans the box length, Y the amplitude
+/// (scaled to the box height), drawn on the box's front face — so the shape's
+/// silhouette *is* its sound. A smooth wave reads round, a rough one spiky.
+pub fn push_wave_lines(
+    out: &mut Vec<Vertex>,
+    center: Vec3,
+    half: Vec3,
+    table: &[f32],
+    color: [f32; 4],
+) {
+    if table.len() < 2 {
+        return;
+    }
+    let z = center.z - half.z; // front face
+    let point = |i: usize| -> [f32; 3] {
+        let f = i as f32 / (WAVE_SAMPLES - 1) as f32;
+        let idx = ((f * table.len() as f32) as usize).min(table.len() - 1);
+        [
+            center.x - half.x + f * 2.0 * half.x,
+            center.y + table[idx].clamp(-1.0, 1.0) * half.y,
+            z,
+        ]
+    };
+    for i in 0..WAVE_SAMPLES - 1 {
+        out.push(Vertex {
+            pos: point(i),
+            color,
+        });
+        out.push(Vertex {
+            pos: point(i + 1),
+            color,
+        });
     }
 }
 

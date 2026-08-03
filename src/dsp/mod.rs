@@ -12,6 +12,7 @@
 pub mod config;
 pub mod env;
 pub mod filter;
+pub mod form;
 pub mod fx;
 pub mod lfo;
 pub mod noise;

@@ -15,7 +15,6 @@ pub mod mesh;
 pub mod scene;
 
 use crate::colormap::ColorMap;
-use crate::dsp::osc::Waveform;
 use crate::dsp::stage::bin_freq;
 use crate::params::StageControl;
 use bytemuck::{Pod, Zeroable};
@@ -96,7 +95,6 @@ pub fn viewport(
     ui: &mut egui::Ui,
     view: &mut StageView,
     ctl: &mut StageControl,
-    waveform: Waveform,
     colormap: &ColorMap,
     accent: Color32,
 ) {
@@ -110,7 +108,7 @@ pub fn viewport(
         return;
     }
 
-    toolbar(ui, &mut view.scene, ctl, waveform);
+    toolbar(ui, &mut view.scene, ctl);
 
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), ui.available_height()),
@@ -134,9 +132,23 @@ pub fn viewport(
         let freq = bin_freq(scene::pitch_bin(s.center.y));
         let rgb = colormap.color_for_freq(freq, SHAPE_BRIGHTNESS).to_u8();
         let c = linear_rgb(Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
-        // Muted shapes render faint so they read as present-but-silent.
+        // Muted shapes render faint so they read as present-but-silent. The
+        // box is dimmed to a bounding frame; the waveform trace (its silhouette
+        // = its tone) is the bright element.
         let alpha = if s.muted { MUTED_ALPHA } else { 1.0 };
-        mesh::push_box_lines(&mut vertices, s.center, s.half, [c[0], c[1], c[2], alpha]);
+        mesh::push_box_lines(
+            &mut vertices,
+            s.center,
+            s.half,
+            [c[0], c[1], c[2], alpha * 0.35],
+        );
+        mesh::push_wave_lines(
+            &mut vertices,
+            s.center,
+            s.half,
+            &s.voice.wavetable,
+            [c[0], c[1], c[2], alpha],
+        );
         if view.scene.selected == Some(i) {
             mesh::push_selection_mesh(&mut vertices, s.center, s.half, c);
         }
@@ -162,17 +174,17 @@ fn linear_rgb(c: Color32) -> [f32; 3] {
 /// The rows above the canvas: a global row (add / clear / loop / level) and,
 /// when a shape is selected, a per-shape row (size / volume / mute / duplicate
 /// / delete).
-fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, waveform: Waveform) {
+fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
     use crate::dsp::config;
 
     ui.horizontal(|ui| {
         let at_cap = scene.shapes.len() >= scene::MAX_SHAPES;
         if ui
-            .add_enabled(!at_cap, egui::Button::new("+ bar"))
-            .on_hover_text("place a bar on the stage (uses the current waveform)")
+            .add_enabled(!at_cap, egui::Button::new("+ shape"))
+            .on_hover_text("place a shape on the stage")
             .clicked()
         {
-            scene.add_bar(waveform);
+            scene.add_bar();
         }
         if ui
             .add_enabled(!scene.shapes.is_empty(), egui::Button::new("clear"))
@@ -357,9 +369,10 @@ struct StageResources {
 }
 
 /// Vertex capacity of `vertex_buf`: the stage frame, every shape as a 12-edge
-/// wireframe box, one selection lattice, and the playhead plane's outline.
+/// wireframe box plus its waveform trace, one selection lattice, and the
+/// playhead plane's outline.
 const VERTEX_CAPACITY: usize = mesh::STAGE_VERTICES
-    + scene::MAX_SHAPES * 24
+    + scene::MAX_SHAPES * (24 + mesh::WAVE_VERTICES)
     + mesh::SELECTION_MESH_VERTICES
     + mesh::PLAYHEAD_VERTICES;
 

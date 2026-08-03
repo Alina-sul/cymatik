@@ -19,7 +19,12 @@ how it sounds:
 | --- | --- | --- |
 | **Y** | up / down | **Pitch.** Higher = higher note. The box spans four octaves (C2 at the floor to B5 at the ceiling), snapped to semitones — real notes, not arbitrary frequencies. |
 | **X** | left / right (the long axis) | **Time.** The playhead plane sweeps from one end to the other and wraps around — one sweep is one loop. A shape's *horizontal position* is *when* it plays; its *length* is *how long*. |
-| **Z** | front / back | **Timbre** (tone color). At the front a shape sings as a pure sine — the plainest possible tone. Pushed toward the back it morphs into its **character waveform** (sine / triangle / saw / square, or the wave you drew on the 2D `draw` canvas). Front = clean, back = full character. Pick the character per shape in the toolbar, or set it before placing via the oscillator's waveform selector. |
+| **Z** | front / back | Depth on the stage (position). |
+
+The shape's **tone comes from its form**: the **Roughness** control (in the
+right panel when a shape is selected) shapes its outline — a smooth, round form
+sings as a pure sine; a jagged, spiky one grows harmonics toward a bright, harsh
+tone. The waveform you see traced on the shape *is* the wave you hear.
 
 So one shape reads as a sentence: *"play **this note** (height), starting
 **here** and lasting **this long** (position and length), with **this tone**

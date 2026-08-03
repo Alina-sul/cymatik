@@ -12,7 +12,7 @@ mod mixer;
 mod modulation;
 mod oscillator;
 
-use super::knob::knob;
+use super::knob::{group, knob};
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
 use crate::dsp::voice::VoiceParams;
@@ -39,6 +39,10 @@ pub(super) fn ui(
 
         if editing_shape {
             ui.weak("▸ editing the selected shape. Click empty space for the live voice.");
+        }
+        // The form's outline is the shape's tone: roughness shapes the wave.
+        if let Some(shape) = shape.as_deref_mut() {
+            form_group(ui, shape);
         }
 
         // Envelope total before edits, for the envelope → length coupling.
@@ -100,6 +104,20 @@ pub(super) fn ui(
 /// The summed time-domain extent of an envelope (attack + decay + release).
 fn adsr_total(a: &AdsrParams) -> f32 {
     a.attack + a.decay + a.release
+}
+
+/// The selected shape's **Form**: a roughness slider that shapes its outline
+/// (its silhouette *is* the wave). Regenerates the wavetable only on change.
+fn form_group(ui: &mut egui::Ui, shape: &mut Shape) {
+    group(ui, "Form", |ui| {
+        let mut r = shape.roughness;
+        knob("Roughness", &mut r, 0.0..=1.0)
+            .hint("Smooth → jagged: a round form is a pure tone, a spiky one is bright/harsh.")
+            .show(ui);
+        if (r - shape.roughness).abs() > 1e-6 {
+            shape.set_roughness(r);
+        }
+    });
 }
 
 /// Draws the four A/D/S/R sliders for an envelope, resetting to `defaults`.

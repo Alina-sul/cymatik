@@ -8,13 +8,15 @@ use eframe::egui;
 
 /// Draws the Oscillator and Noise groups.
 ///
-/// When `editing_shape` is true a stage shape is selected: pitch controls
-/// (Frequency/Detune — the shape's pitch is its height) and the Noise group
-/// are hidden, since they don't apply to a placed shape.
+/// When `editing_shape` is true a stage shape is selected: its tone comes from
+/// its **Form** (the roughness/silhouette), so the waveform selector, the pitch
+/// controls (pitch is the shape's height), and the Noise group are all hidden.
 pub(super) fn show(ui: &mut egui::Ui, v: &mut VoiceParams, editing_shape: bool) {
     group(ui, "Oscillator", |ui| {
-        waveform_selector(ui, &mut v.waveform);
+        // A shape's tone is its Form (roughness); the live voice picks a
+        // waveform and a pitch. Both hidden while editing a shape.
         if !editing_shape {
+            waveform_selector(ui, &mut v.waveform);
             knob(
                 "Frequency",
                 &mut v.freq_hz,

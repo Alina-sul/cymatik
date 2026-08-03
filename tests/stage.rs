@@ -129,3 +129,33 @@ fn several_voices_sum_together() {
     let out = render(&mut stage, &snap, 4_800);
     assert!(rms(&out) > 0.02, "chord produced no sound");
 }
+
+// --- Form → sound (Phase E) ---
+
+#[test]
+fn wavetable_from_roughness_is_a_sine_at_zero() {
+    use cymatik::dsp::form::wavetable_from_roughness;
+    let table = wavetable_from_roughness(0.0);
+    // Compare against a pure sine of the same length (both peak-normalized).
+    for (i, &s) in table.iter().enumerate() {
+        let phase = i as f32 / table.len() as f32;
+        let sine = (std::f32::consts::TAU * phase).sin();
+        assert!((s - sine).abs() < 1e-4, "sample {i}: {s} vs {sine}");
+    }
+}
+
+#[test]
+fn wavetable_from_roughness_gets_brighter() {
+    use cymatik::dsp::form::wavetable_from_roughness;
+    use cymatik::measure::{Analyzer, spectral_centroid};
+    // A rougher wave has more high-frequency content → higher spectral centroid.
+    let centroid = |r: f32| {
+        let table = wavetable_from_roughness(r);
+        // Tile the 512-cycle out to an analysis window.
+        let buf: Vec<f32> = (0..2048).map(|i| table[i % table.len()]).collect();
+        let mut an = Analyzer::default();
+        an.analyze(&buf, 48_000.0);
+        spectral_centroid(an.spectrum(), 48_000.0 / 2048.0)
+    };
+    assert!(centroid(1.0) > centroid(0.0) * 1.5);
+}
