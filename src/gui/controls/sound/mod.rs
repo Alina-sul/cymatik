@@ -12,35 +12,43 @@ mod mixer;
 mod modulation;
 mod oscillator;
 
-use super::knob::knob;
+use super::knob::{group, knob};
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
 use crate::dsp::voice::VoiceParams;
+use crate::gui::visuals::render3d::mesh;
+use crate::gui::visuals::render3d::scene::{HALF_RANGE, Shape};
 use crate::params::Params;
 use eframe::egui;
 
 /// Draws all sound controls, mutating `params` (and the drone `hold` flag).
 ///
-/// When `shape_voice` is `Some`, a stage shape is selected: the **whole** panel
-/// (oscillator, filter, envelope, effects, …) edits *that shape's* voice
-/// instead of the live keyboard voice. The drone toggle stays live-voice-only.
+/// When `shape` is `Some`, a stage shape is selected: the panel leads with the
+/// shape's **size** (synced both ways with ⌥-drag resizing in the viewport)
+/// and the **whole** sound panel (oscillator, filter, envelope, effects, …)
+/// edits *that shape's* voice. The drone toggle stays live-voice-only.
 pub(super) fn ui(
     ui: &mut egui::Ui,
     params: &mut Params,
     hold: &mut bool,
-    shape_voice: Option<&mut VoiceParams>,
+    shape: Option<&mut Shape>,
 ) {
     egui::ScrollArea::vertical().show(ui, |ui| {
-        let editing_shape = shape_voice.is_some();
-        // The voice the panel edits: the selected shape's, or the live voice.
-        let v = match shape_voice {
-            Some(sv) => sv,
-            None => &mut params.voice,
-        };
+        let mut shape = shape;
+        let editing_shape = shape.is_some();
 
         if editing_shape {
-            ui.weak("▸ editing the selected shape's voice. Click empty space for the live voice.");
+            ui.weak("▸ editing the selected shape. Click empty space for the live voice.");
         }
+        if let Some(shape) = shape.as_deref_mut() {
+            shape_size(ui, shape);
+        }
+
+        // The voice the panel edits: the selected shape's, or the live voice.
+        let v = match shape {
+            Some(shape) => &mut shape.voice,
+            None => &mut params.voice,
+        };
 
         // Reset every parameter of the edited voice to its default.
         if ui
@@ -72,6 +80,42 @@ pub(super) fn ui(
                 params.trigger += 1;
             }
         }
+    });
+}
+
+/// The selected shape's size, as full extents. Bound to the same `shape.half`
+/// the viewport's ⌥-drag resize edits, so slider and mouse stay in sync.
+fn shape_size(ui: &mut egui::Ui, shape: &mut Shape) {
+    group(ui, "Shape · size", |ui| {
+        for (label, half, max, hint) in [
+            (
+                "Length",
+                &mut shape.half.x,
+                mesh::HALF_X,
+                "How long the note plays — its span across the loop.",
+            ),
+            (
+                "Height",
+                &mut shape.half.y,
+                mesh::HALF_Y,
+                "Pitch span — taller covers more semitones at once.",
+            ),
+            (
+                "Depth",
+                &mut shape.half.z,
+                mesh::HALF_Z,
+                "Depth on the stage.",
+            ),
+        ] {
+            let mut size = *half * 2.0;
+            ui.push_id(label, |ui| {
+                knob(label, &mut size, HALF_RANGE.0 * 2.0..=max * 2.0)
+                    .hint(hint)
+                    .show(ui);
+            });
+            *half = size * 0.5;
+        }
+        shape.clamp_to_stage();
     });
 }
 

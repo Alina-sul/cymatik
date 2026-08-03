@@ -10,14 +10,14 @@ mod knob;
 mod looper;
 mod sound;
 
-use crate::dsp::voice::VoiceParams;
+use crate::gui::visuals::render3d::scene::Shape;
 use crate::looper::LooperState;
 use crate::params::Params;
 use eframe::egui;
 
 /// Draws the right column — looper, keys, and sound controls — mutating `params`
-/// (and the drone `hold` flag). When `shape_voice` is `Some`, a stage shape is
-/// selected and the whole sound panel edits its voice. Returns the piano note
+/// (and the drone `hold` flag). When `shape` is `Some`, a stage shape is
+/// selected and the sound panel edits its size + voice. Returns the piano note
 /// held by the pointer this frame, if any.
 pub fn right_column(
     ui: &mut egui::Ui,
@@ -25,7 +25,7 @@ pub fn right_column(
     hold: &mut bool,
     looper_state: &LooperState,
     sample_rate: f32,
-    shape_voice: Option<&mut VoiceParams>,
+    shape: Option<&mut Shape>,
 ) -> Option<u8> {
     looper::ui(ui, &mut params.looper, looper_state, sample_rate);
     ui.add_space(6.0);
@@ -39,6 +39,6 @@ pub fn right_column(
     ui.add_space(6.0);
     ui.separator();
 
-    sound::ui(ui, params, hold, shape_voice);
+    sound::ui(ui, params, hold, shape);
     mouse_note
 }

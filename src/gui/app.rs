@@ -178,17 +178,17 @@ impl CymatikApp {
 
     /// Right column: the looper, the playing keys, then the sound controls.
     /// Returns the piano note held by the pointer this frame, if any. When a
-    /// stage shape is selected, its whole voice is handed to the controls so
-    /// the sound panel edits the shape instead of the live voice.
+    /// stage shape is selected, it is handed to the controls so the sound
+    /// panel edits the shape's size + voice instead of the live voice.
     fn draw_right(&mut self, ui: &mut egui::Ui) -> Option<u8> {
-        let shape_voice = self.stage.scene.selected_mut().map(|s| &mut s.voice);
+        let shape = self.stage.scene.selected_mut();
         controls::right_column(
             ui,
             &mut self.params,
             &mut self.hold,
             &self.looper_state,
             self.sample_rate,
-            shape_voice,
+            shape,
         )
     }
 }

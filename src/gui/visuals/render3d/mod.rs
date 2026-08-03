@@ -202,32 +202,12 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, wavefor
         .on_hover_text("stage output level");
     });
 
-    // Per-shape row: shown only with a selection. Button intents are collected
+    // Per-shape row: shown only with a selection. Size lives in the right
+    // panel ("Shape · size"), synced with ⌥-drag. Button intents are collected
     // while the shape is borrowed, then applied after the borrow ends.
     let (mut duplicate, mut delete) = (false, false);
     if let Some(shape) = scene.selected_mut() {
         ui.horizontal(|ui| {
-            for (label, half, max) in [
-                ("length", &mut shape.half.x, mesh::HALF_X),
-                ("height", &mut shape.half.y, mesh::HALF_Y),
-                ("depth", &mut shape.half.z, mesh::HALF_Z),
-            ] {
-                ui.label(label);
-                let mut size = *half * 2.0;
-                // Scope each field's id so the three don't collide in the loop.
-                ui.push_id(label, |ui| {
-                    ui.add(
-                        egui::DragValue::new(&mut size)
-                            .speed(0.02)
-                            .range(scene::HALF_RANGE.0 * 2.0..=max * 2.0)
-                            .max_decimals(2),
-                    );
-                });
-                *half = size * 0.5;
-            }
-            shape.clamp_to_stage();
-
-            ui.separator();
             if ui
                 .selectable_label(shape.muted, "mute")
                 .on_hover_text("mute this shape")
@@ -237,6 +217,7 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, wavefor
             }
             duplicate = ui.button("duplicate").clicked();
             delete = ui.button("delete").clicked();
+            ui.weak("size + sound: right panel · ⌥drag = resize");
         });
     } else {
         ui.weak("drag = move (⇧ floor) · ⌥drag = resize · drag space = orbit");
