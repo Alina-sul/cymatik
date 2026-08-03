@@ -19,7 +19,7 @@ how it sounds:
 | --- | --- | --- |
 | **Y** | up / down | **Pitch.** Higher = higher note. The box spans four octaves (C2 at the floor to B5 at the ceiling), snapped to semitones — real notes, not arbitrary frequencies. |
 | **X** | left / right (the long axis) | **Time.** The playhead plane sweeps from one end to the other and wraps around — one sweep is one loop. A shape's *horizontal position* is *when* it plays; its *length* is *how long*. |
-| **Z** | front / back | **Timbre** (tone color). At the front a shape sings as a pure sine — the plainest possible tone. Pushed toward the back it morphs into **the wave you drew** on the 2D `draw` canvas. Front = clean, back = whatever character you sketched. |
+| **Z** | front / back | **Timbre** (tone color). At the front a shape sings as a pure sine — the plainest possible tone. Pushed toward the back it morphs into its **character waveform** (sine / triangle / saw / square, or the wave you drew on the 2D `draw` canvas). Front = clean, back = full character. Pick the character per shape in the toolbar, or set it before placing via the oscillator's waveform selector. |
 
 So one shape reads as a sentence: *"play **this note** (height), starting
 **here** and lasting **this long** (position and length), with **this tone**
@@ -73,9 +73,11 @@ In the toolbar above the stage:
 
 **Play notes to place them (record mode).** Toggle **`⏺ record`** in the top bar,
 then play the keyboard (computer keys or the on-screen piano): each note you
-play drops a bar at that pitch, at wherever the playhead is right now. Play a
-little phrase and it writes itself onto the stage as a row of bars. With record
-off, the keyboard just auditions the live voice without placing anything.
+play drops a bar at that pitch, at wherever the playhead is right now, using the
+currently selected oscillator waveform (so pick `saw` and play → saw bars). The
+bar lands at the back of the stage so that tone is fully voiced. Play a little
+phrase and it writes itself onto the stage as a row of bars. With record off,
+the keyboard just auditions the live voice without placing anything.
 
 With the mouse:
 

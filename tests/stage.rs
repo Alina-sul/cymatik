@@ -198,3 +198,32 @@ fn chain_delay_rings_after_the_stage_goes_quiet() {
     let tail: Vec<f32> = (0..960).map(|_| chain.process(0.0, &p)).collect();
     assert!(tail.iter().any(|&s| s.abs() > 0.01), "no delay tail heard");
 }
+
+#[test]
+fn bank_voices_the_cells_waveform() {
+    use cymatik::dsp::osc::Waveform;
+    // A full row at the back (timbre 1) with the saw waveform must differ from
+    // the same row voiced as sine.
+    let settled = |wf: Waveform| {
+        let mut grid = StageGrid::default();
+        for col in 0..config::STAGE_TIME_STEPS {
+            grid.amp[col][24] = 1.0;
+            grid.timbre[col][24] = 1.0;
+            grid.waveform[col][24] = wf.to_index();
+        }
+        let mut bank = StageBank::new(SR);
+        render(&mut bank, &grid, &[], 4_800);
+        render(&mut bank, &grid, &[], 4_800)
+    };
+    let sine = settled(Waveform::Sine);
+    let saw = settled(Waveform::Saw);
+    let diff = sine
+        .iter()
+        .zip(&saw)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        diff > 0.05,
+        "saw cell did not differ from sine (max diff {diff})"
+    );
+}

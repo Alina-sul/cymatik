@@ -289,10 +289,14 @@ impl eframe::App for CymatikApp {
         {
             note_ons.push(note);
         }
-        // Record mode: each note-on drops its shape at the live playhead.
+        // Record mode: each note-on drops its shape at the live playhead,
+        // carrying the current oscillator waveform.
         if self.record {
+            let waveform = self.params.voice.waveform;
             for note in note_ons {
-                self.stage.scene.add_note_bar(note, self.stage.playhead);
+                self.stage
+                    .scene
+                    .add_note_bar(note, self.stage.playhead, waveform);
             }
         }
 

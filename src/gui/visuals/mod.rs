@@ -71,6 +71,11 @@ pub fn views_and_math(
     let total = ui.available_height();
     let views_h = ((total - 12.0) * 0.68).max(80.0);
 
+    // The stage places new shapes with the current oscillator waveform. Copy it
+    // out before `draw_scope` mutably borrows `waveform` (the draw canvas can
+    // switch it), so both the 2D and 3D arms can coexist.
+    let stage_waveform = *waveform;
+
     // Shared by the TwoD and Both arms so the scope call site stays single.
     // In draw mode the same slot hosts the editable canvas instead.
     let mode = *scope_mode;
@@ -90,13 +95,13 @@ pub fn views_and_math(
     match view_mode {
         ViewMode::TwoD => sized(ui, views_h, draw_scope),
         ViewMode::ThreeD => sized(ui, views_h, |ui| {
-            render3d::viewport(ui, stage, stage_ctl, data.colormap, accent)
+            render3d::viewport(ui, stage, stage_ctl, stage_waveform, data.colormap, accent)
         }),
         ViewMode::Both => {
             ui.columns(2, |cols| {
                 sized(&mut cols[0], views_h, draw_scope);
                 sized(&mut cols[1], views_h, |ui| {
-                    render3d::viewport(ui, stage, stage_ctl, data.colormap, accent)
+                    render3d::viewport(ui, stage, stage_ctl, stage_waveform, data.colormap, accent)
                 });
             });
         }

@@ -5,6 +5,7 @@
 use super::camera::{Ray, Vec3};
 use super::mesh::{HALF_X, HALF_Y, HALF_Z};
 use crate::dsp::config;
+use crate::dsp::osc::Waveform;
 use crate::dsp::stage::StageGrid;
 
 /// Maximum number of shapes on the stage. Chosen to match the bounded voice
@@ -21,15 +22,16 @@ pub const HALF_RANGE: (f32, f32) = (0.02, 1.0);
 /// Half-height of one pitch bin in stage space (a single semitone).
 const BIN_HALF_Y: f32 = HALF_Y / config::STAGE_PITCH_BINS as f32;
 
-/// Half-extents of a note-placed bar (Phase D): one semitone tall, a short
-/// event in time, near the front so it sounds as a clean(ish) tone.
-const NOTE_HALF: Vec3 = Vec3::new(0.12, BIN_HALF_Y * 0.98, 0.08);
+/// Half-extents of a note-placed bar (Phase D): one semitone tall (pitch-exact)
+/// but a long, deep streak so it reads clearly as a bar on the stage.
+const NOTE_HALF: Vec3 = Vec3::new(0.22, BIN_HALF_Y * 0.98, 0.45);
 
 /// One placed shape: an axis-aligned box, `center ± half`.
 ///
-/// The position is the music (X = when, Y = pitch, Z = timbre); the extents
-/// are the articulation (length = duration, height = cluster spread); `level`
-/// is its volume in the mix and `muted` silences it without deleting it.
+/// The position is the music (X = when, Y = pitch, Z = how far the timbre
+/// morphs toward `waveform`); the extents are the articulation (length =
+/// duration, height = cluster spread); `level` is its volume and `muted`
+/// silences it without deleting it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub center: Vec3,
@@ -38,16 +40,20 @@ pub struct Shape {
     pub level: f32,
     /// When true the shape is skipped in `rasterize` (silent) but still drawn.
     pub muted: bool,
+    /// The "character" waveform its depth (Z) morphs the tone toward.
+    pub waveform: Waveform,
 }
 
 impl Shape {
-    /// A shape at `center` with half-extents `half`, full level, unmuted.
+    /// A shape at `center` with half-extents `half`, full level, unmuted, its
+    /// timbre morphing toward the drawn wavetable (the pre-Phase-D default).
     pub fn new(center: Vec3, half: Vec3) -> Self {
         Self {
             center,
             half,
             level: 1.0,
             muted: false,
+            waveform: Waveform::Wavetable,
         }
     }
 
@@ -84,7 +90,7 @@ impl Scene {
     /// New bars stagger across the loop (four time slots) while stepping up in
     /// pitch, so repeated adds land as a visible, audible arpeggio rather than
     /// an overlapping stack (bars at one spot merge visually into a column).
-    pub fn add_bar(&mut self) {
+    pub fn add_bar(&mut self, waveform: Waveform) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
         }
@@ -94,23 +100,26 @@ impl Scene {
             Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
             DEFAULT_HALF,
         );
+        shape.waveform = waveform;
         shape.clamp_to_stage();
         self.push_selected(shape);
     }
 
     /// Places a bar for a played MIDI note (Phase D): pitch → height, the loop
-    /// `playhead` (`[0, 1)`) → its X position, one semitone tall. Selects it.
-    /// No-op at the `MAX_SHAPES` cap. Notes outside the stage's range clamp to
-    /// its edges.
-    pub fn add_note_bar(&mut self, midi: u8, playhead: f32) {
+    /// `playhead` (`[0, 1)`) → its X position, one semitone tall, carrying the
+    /// current `waveform` and pushed to the back so that tone is fully heard.
+    /// Selects it. No-op at the `MAX_SHAPES` cap; out-of-range notes clamp to
+    /// the stage's edge bins.
+    pub fn add_note_bar(&mut self, midi: u8, playhead: f32, waveform: Waveform) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
         }
         let bin = (midi.saturating_sub(config::STAGE_MIN_MIDI) as usize)
             .min(config::STAGE_PITCH_BINS - 1);
         let x = -HALF_X + playhead.clamp(0.0, 1.0) * 2.0 * HALF_X;
-        let z = -HALF_Z + NOTE_HALF.z; // front of stage → near-sine timbre
+        let z = HALF_Z - NOTE_HALF.z; // back of stage → the waveform fully voiced
         let mut shape = Shape::new(Vec3::new(x, bin_center_y(bin), z), NOTE_HALF);
+        shape.waveform = waveform;
         shape.clamp_to_stage();
         self.push_selected(shape);
     }
@@ -186,10 +195,12 @@ impl Scene {
                 config::STAGE_PITCH_BINS,
             );
             let timbre = (s.center.z + HALF_Z) / (2.0 * HALF_Z);
+            let waveform = s.waveform.to_index();
             for col in c0..=c1 {
                 for bin in b0..=b1 {
                     grid.amp[col][bin] = s.level;
                     grid.timbre[col][bin] = timbre;
+                    grid.waveform[col][bin] = waveform;
                 }
             }
         }

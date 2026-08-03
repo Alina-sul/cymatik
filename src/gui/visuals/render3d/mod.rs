@@ -15,6 +15,7 @@ pub mod mesh;
 pub mod scene;
 
 use crate::colormap::ColorMap;
+use crate::dsp::osc::Waveform;
 use crate::dsp::stage::bin_freq;
 use crate::params::StageControl;
 use bytemuck::{Pod, Zeroable};
@@ -87,6 +88,7 @@ pub fn viewport(
     ui: &mut egui::Ui,
     view: &mut StageView,
     ctl: &mut StageControl,
+    waveform: Waveform,
     colormap: &ColorMap,
     accent: Color32,
 ) {
@@ -100,7 +102,7 @@ pub fn viewport(
         return;
     }
 
-    toolbar(ui, &mut view.scene, ctl);
+    toolbar(ui, &mut view.scene, ctl, waveform);
 
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), ui.available_height()),
@@ -152,17 +154,17 @@ fn linear_rgb(c: Color32) -> [f32; 3] {
 /// The rows above the canvas: a global row (add / clear / loop / level) and,
 /// when a shape is selected, a per-shape row (size / volume / mute / duplicate
 /// / delete).
-fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
+fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, waveform: Waveform) {
     use crate::dsp::config;
 
     ui.horizontal(|ui| {
         let at_cap = scene.shapes.len() >= scene::MAX_SHAPES;
         if ui
             .add_enabled(!at_cap, egui::Button::new("+ bar"))
-            .on_hover_text("place a bar on the stage")
+            .on_hover_text("place a bar on the stage (uses the current waveform)")
             .clicked()
         {
-            scene.add_bar();
+            scene.add_bar(waveform);
         }
         if ui
             .add_enabled(!scene.shapes.is_empty(), egui::Button::new("clear"))
@@ -223,6 +225,7 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
                     .max_decimals(2),
             )
             .on_hover_text("this shape's level");
+            waveform_combo(ui, &mut shape.waveform);
             if ui
                 .selectable_label(shape.muted, "mute")
                 .on_hover_text("mute this shape")
@@ -243,6 +246,35 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
     }
     if delete {
         scene.delete_selected();
+    }
+}
+
+/// A compact waveform picker for the selected shape's "character" tone (the
+/// endpoint its depth morphs toward).
+fn waveform_combo(ui: &mut egui::Ui, waveform: &mut Waveform) {
+    egui::ComboBox::from_id_salt("shape_waveform")
+        .selected_text(waveform_label(*waveform))
+        .show_ui(ui, |ui| {
+            for wf in [
+                Waveform::Sine,
+                Waveform::Triangle,
+                Waveform::Saw,
+                Waveform::Square,
+                Waveform::Wavetable,
+            ] {
+                ui.selectable_value(waveform, wf, waveform_label(wf));
+            }
+        });
+}
+
+/// The short label shown for a waveform in the picker.
+fn waveform_label(wf: Waveform) -> &'static str {
+    match wf {
+        Waveform::Sine => "sine",
+        Waveform::Triangle => "tri",
+        Waveform::Saw => "saw",
+        Waveform::Square => "sqr",
+        Waveform::Wavetable => "drawn",
     }
 }
 

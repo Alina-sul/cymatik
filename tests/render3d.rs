@@ -3,6 +3,7 @@
 //! GPU side isn't exercised here — only the pure math beneath it.
 
 use cymatik::dsp::config;
+use cymatik::dsp::osc::Waveform;
 use cymatik::dsp::stage::StageGrid;
 use cymatik::gui::visuals::render3d::camera::{Mat4, OrbitCamera, Ray, Vec3};
 use cymatik::gui::visuals::render3d::mesh::{self, HALF_X, HALF_Y, HALF_Z};
@@ -218,7 +219,7 @@ fn hit_axis_plane_finds_the_crossing() {
 fn add_bar_selects_and_caps_at_max_shapes() {
     let mut scene = Scene::default();
     for i in 0..MAX_SHAPES + 3 {
-        scene.add_bar();
+        scene.add_bar(Waveform::Sine);
         if i < MAX_SHAPES {
             assert_eq!(scene.selected, Some(i));
         }
@@ -230,7 +231,7 @@ fn add_bar_selects_and_caps_at_max_shapes() {
 fn added_bars_lie_inside_the_stage() {
     let mut scene = Scene::default();
     for _ in 0..MAX_SHAPES {
-        scene.add_bar();
+        scene.add_bar(Waveform::Sine);
     }
     for s in &scene.shapes {
         assert!(s.center.x.abs() + s.half.x <= HALF_X + 1e-5);
@@ -242,8 +243,8 @@ fn added_bars_lie_inside_the_stage() {
 #[test]
 fn delete_selected_removes_and_clears_selection() {
     let mut scene = Scene::default();
-    scene.add_bar();
-    scene.add_bar();
+    scene.add_bar(Waveform::Sine);
+    scene.add_bar(Waveform::Sine);
     scene.selected = Some(0);
     scene.delete_selected();
     assert_eq!(scene.shapes.len(), 1);
@@ -403,8 +404,8 @@ fn shape_level_scales_the_rasterized_amplitude() {
 #[test]
 fn clear_removes_everything() {
     let mut scene = Scene::default();
-    scene.add_bar();
-    scene.add_bar();
+    scene.add_bar(Waveform::Sine);
+    scene.add_bar(Waveform::Sine);
     scene.clear();
     assert!(scene.shapes.is_empty());
     assert_eq!(scene.selected, None);
@@ -413,7 +414,7 @@ fn clear_removes_everything() {
 #[test]
 fn duplicate_copies_the_selection_and_selects_the_copy() {
     let mut scene = Scene::default();
-    scene.add_bar();
+    scene.add_bar(Waveform::Sine);
     scene.shapes[0].level = 0.3;
     scene.duplicate_selected();
     assert_eq!(scene.shapes.len(), 2);
@@ -437,7 +438,7 @@ fn add_note_bar_places_at_the_notes_pitch() {
     // The lowest note lands in bin 0; an octave up lands 12 bins higher.
     for semis in [0u8, 5, 12, 24, 47] {
         let mut scene = Scene::default();
-        scene.add_note_bar(STAGE_MIN_MIDI + semis, 0.5);
+        scene.add_note_bar(STAGE_MIN_MIDI + semis, 0.5, Waveform::Sine);
         assert_eq!(scene.shapes.len(), 1);
         assert_eq!(pitch_bin(scene.shapes[0].center.y), semis as usize);
     }
@@ -446,20 +447,20 @@ fn add_note_bar_places_at_the_notes_pitch() {
 #[test]
 fn add_note_bar_maps_playhead_to_x_and_clamps_range() {
     let mut scene = Scene::default();
-    scene.add_note_bar(60, 0.0); // playhead at loop start → left of stage
+    scene.add_note_bar(60, 0.0, Waveform::Sine); // playhead at loop start → left of stage
     let left_x = scene.shapes[0].center.x;
-    scene.add_note_bar(60, 1.0); // playhead at loop end → right of stage
+    scene.add_note_bar(60, 1.0, Waveform::Sine); // playhead at loop end → right of stage
     let right_x = scene.shapes[1].center.x;
     assert!(left_x < right_x);
 
     // Notes past the stage's range clamp to its top/bottom bins.
     let mut edge = Scene::default();
-    edge.add_note_bar(0, 0.5); // far below C2
+    edge.add_note_bar(0, 0.5, Waveform::Sine); // far below C2
     assert_eq!(
         cymatik::gui::visuals::render3d::scene::pitch_bin(edge.shapes[0].center.y),
         0
     );
-    edge.add_note_bar(240, 0.5); // far above B5
+    edge.add_note_bar(240, 0.5, Waveform::Sine); // far above B5
     assert_eq!(
         cymatik::gui::visuals::render3d::scene::pitch_bin(edge.shapes[1].center.y),
         config::STAGE_PITCH_BINS - 1
@@ -470,8 +471,37 @@ fn add_note_bar_maps_playhead_to_x_and_clamps_range() {
 fn add_note_bar_respects_the_cap_and_selects() {
     let mut scene = Scene::default();
     for _ in 0..MAX_SHAPES + 2 {
-        scene.add_note_bar(60, 0.5);
+        scene.add_note_bar(60, 0.5, Waveform::Sine);
     }
     assert_eq!(scene.shapes.len(), MAX_SHAPES);
     assert_eq!(scene.selected, Some(MAX_SHAPES - 1));
+}
+
+#[test]
+fn shape_waveform_flows_into_the_grid() {
+    let mut scene = Scene::default();
+    scene.add_bar(Waveform::Saw);
+    let mut grid = StageGrid::default();
+    scene.rasterize(&mut grid);
+    // Find a covered cell and confirm it carries the saw index.
+    let mut found = false;
+    for col in grid.amp.iter().enumerate() {
+        for (bin, &amp) in col.1.iter().enumerate() {
+            if amp > 0.0 {
+                assert_eq!(grid.waveform[col.0][bin], Waveform::Saw.to_index());
+                found = true;
+            }
+        }
+    }
+    assert!(found, "no covered cell rasterized");
+}
+
+#[test]
+fn played_note_bar_carries_the_selected_waveform_at_the_back() {
+    let mut scene = Scene::default();
+    scene.add_note_bar(60, 0.5, Waveform::Square);
+    let s = scene.shapes[0];
+    assert_eq!(s.waveform, Waveform::Square);
+    // Back of the stage → timbre near 1 so the waveform is fully voiced.
+    assert!(s.center.z > 0.0, "note bar should sit toward the back");
 }

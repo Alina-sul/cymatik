@@ -140,6 +140,9 @@ moving on.
   stage toolbar gains clear / duplicate / per-shape vol + mute. (PR #18)
 - **Phase D (author the stage from the panel) — in progress (§7 of design doc).** **D0
   play-to-place:** a top-bar `⏺ record` toggle; while on, keyboard/piano note-ons place a
-  one-semitone bar at that pitch and the live playhead (`Scene::add_note_bar`,
-  `process_key_events` now returns note-ons). Off = audition only. Next D slices:
-  waveform→shape-timbre, note-length→bar-length, freeform shapes.
+  one-semitone bar at that pitch and the live playhead. **D1 waveform→timbre:** each `Shape`
+  carries a `waveform`; the stage grid gains a per-cell waveform and `StageBank` morphs sine
+  → that waveform by Z (front sine → back full character). New/played bars capture the
+  panel's waveform; a per-shape picker changes it. Note bars land at the back so their tone
+  is voiced. Batched on `phase/D0-play-to-place`. Next: note-length→bar-length, freeform
+  shapes.

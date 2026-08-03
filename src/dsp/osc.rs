@@ -20,7 +20,7 @@ pub enum Waveform {
 impl Waveform {
     /// Maps a small integer to a waveform (for atomic/param transport).
     /// Out-of-range values fall back to `Sine`.
-    pub fn from_index(index: u8) -> Self {
+    pub const fn from_index(index: u8) -> Self {
         match index {
             1 => Waveform::Triangle,
             2 => Waveform::Saw,
@@ -31,7 +31,7 @@ impl Waveform {
     }
 
     /// The integer used by [`Waveform::from_index`].
-    pub fn to_index(self) -> u8 {
+    pub const fn to_index(self) -> u8 {
         match self {
             Waveform::Sine => 0,
             Waveform::Triangle => 1,
@@ -42,8 +42,9 @@ impl Waveform {
     }
 
     /// Evaluates the waveform at normalized phase `p` in `[0, 1)`.
-    /// Output is in `[-1, 1]`.
-    fn sample(self, p: f32) -> f32 {
+    /// Output is in `[-1, 1]`. `Wavetable` has no closed form (returns 0); it is
+    /// read from the drawn table by the caller.
+    pub fn sample(self, p: f32) -> f32 {
         match self {
             Waveform::Sine => (p * std::f32::consts::TAU).sin(),
             // Triangle: peaks at +1 (p=0.5), troughs at -1 (p=0 and p=1).

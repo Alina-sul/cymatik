@@ -15,17 +15,21 @@
 use crate::dsp::config;
 use crate::dsp::filter::Biquad;
 use crate::dsp::fx::{self, Delay};
+use crate::dsp::osc::Waveform;
 use crate::dsp::voice::VoiceParams;
 
-/// One rasterized frame of the stage: per-cell amplitude and timbre.
+/// One rasterized frame of the stage: per-cell amplitude, timbre, and waveform.
 ///
 /// Indexed `[time_column][pitch_bin]`; bin 0 is the lowest pitch
 /// ([`config::STAGE_MIN_FREQ_HZ`]), each bin one semitone up. `amp` is 0–1;
-/// `timbre` is 0 (front of stage, pure sine) to 1 (back, the drawn wavetable).
+/// `timbre` is 0 (front of stage, pure sine) to 1 (back, the cell's `waveform`
+/// fully expressed); `waveform` is a [`Waveform`] index — the "character"
+/// endpoint the timbre morphs toward (default the drawn wavetable).
 #[derive(Clone, Copy)]
 pub struct StageGrid {
     pub amp: [[f32; config::STAGE_PITCH_BINS]; config::STAGE_TIME_STEPS],
     pub timbre: [[f32; config::STAGE_PITCH_BINS]; config::STAGE_TIME_STEPS],
+    pub waveform: [[u8; config::STAGE_PITCH_BINS]; config::STAGE_TIME_STEPS],
 }
 
 impl Default for StageGrid {
@@ -33,6 +37,10 @@ impl Default for StageGrid {
         Self {
             amp: [[0.0; config::STAGE_PITCH_BINS]; config::STAGE_TIME_STEPS],
             timbre: [[0.0; config::STAGE_PITCH_BINS]; config::STAGE_TIME_STEPS],
+            // Empty cells are silent; the default character is the drawn
+            // wavetable so a grid built with only amp/timbre morphs toward it.
+            waveform: [[Waveform::Wavetable.to_index(); config::STAGE_PITCH_BINS];
+                config::STAGE_TIME_STEPS],
         }
     }
 }
@@ -130,9 +138,14 @@ impl StageBank {
 
             let sine = (phase * std::f32::consts::TAU).sin();
             let t = self.timbres[bin];
-            // Blend only when the wavetable actually contributes.
+            // Morph sine → the cell's waveform ("character") by timbre. Skip the
+            // character evaluation entirely at the front (t ≈ 0 → pure sine).
             let sample = if t > 0.0 {
-                sine + (read_wavetable(wavetable, phase) - sine) * t
+                let character = match Waveform::from_index(grid.waveform[col][bin]) {
+                    Waveform::Wavetable => read_wavetable(wavetable, phase),
+                    wf => wf.sample(phase),
+                };
+                sine + (character - sine) * t
             } else {
                 sine
             };

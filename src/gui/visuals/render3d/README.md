@@ -17,10 +17,11 @@ in the same spirit as the hand-written DSP.
   slab-method box hits, axis-plane crossings for dragging). Pure math,
   unit-tested in `tests/render3d.rs`.
 - **`scene.rs`** — the placed shapes: `Shape` (axis-aligned box + `level` +
-  `muted`, clamped to the stage), `Scene` (add / duplicate / delete / clear /
-  select, `MAX_SHAPES` cap, nearest-hit picking), and `rasterize` — the shapes
-  → `StageGrid` mapping (X → time columns, Y → semitone bins, Z → per-cell
-  timbre, level → cell amplitude, muted → skipped) published each frame.
+  `muted` + `waveform`, clamped to the stage), `Scene` (add / add-note / duplicate
+  / delete / clear / select, `MAX_SHAPES` cap, nearest-hit picking), and
+  `rasterize` — the shapes → `StageGrid` mapping (X → time columns, Y → semitone
+  bins, Z → per-cell timbre, waveform → per-cell character, level → amplitude,
+  muted → skipped) published each frame. `add_note_bar` places a played MIDI note.
 - **`mesh.rs`** — line-list vertices, all carrying full per-vertex RGBA and
   rebuilt each frame: the stage frame + dim floor grid in the theme accent,
   `push_box_lines` for every shape in its pitch's map color at full
