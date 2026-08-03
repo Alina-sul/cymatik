@@ -156,7 +156,8 @@ pub fn push_harmonic_surface(
     amps: &[f32],
     count: usize,
     hull: &[f32],
-    wobble: f32,
+    cycle_scale: f32,
+    sharpness: f32,
     color: [f32; 4],
 ) {
     let count = count.clamp(1, amps.len().min(MAX_FORM_PARTIALS));
@@ -166,15 +167,17 @@ pub fn push_harmonic_surface(
         }
         hull[((f * (hull.len() - 1) as f32) as usize).min(hull.len() - 1)]
     };
+    // Drive sharpens each wave-line from a round sine toward a hard-edged
+    // square, via a tanh waveshaper whose gain grows with sharpness.
+    let gain = 0.01 + sharpness.clamp(0.0, 1.0) * 9.0;
+    let shape = move |x: f32| (gain * x).tanh() / gain.tanh();
     let point = |i: usize, k: usize| -> [f32; 3] {
         let f = i as f32 / (WAVE_SAMPLES - 1) as f32;
         let harmonic = (k + 1) as f32;
-        // The harmonic wave under its envelope hull, on a baseline the LFO bobs
-        // up and down (with a slight travel along the length so it snakes).
-        let wave = amps[k]
-            * (std::f32::consts::TAU * harmonic * FUNDAMENTAL_CYCLES * f).sin()
-            * hull_at(f);
-        let baseline = wobble * (1.0 + 0.4 * (std::f32::consts::TAU * f).sin());
+        // The harmonic wave (pitch-scaled by the LFO), sharpened by drive, under
+        // the envelope hull.
+        let osc = (std::f32::consts::TAU * harmonic * FUNDAMENTAL_CYCLES * cycle_scale * f).sin();
+        let wave = amps[k] * shape(osc) * hull_at(f);
         let zf = if count > 1 {
             k as f32 / (count - 1) as f32
         } else {
@@ -182,7 +185,7 @@ pub fn push_harmonic_surface(
         };
         [
             center.x - half.x + f * 2.0 * half.x,
-            center.y + (wave + baseline).clamp(-1.0, 1.0) * half.y,
+            center.y + wave.clamp(-1.0, 1.0) * half.y,
             center.z - half.z + zf * 2.0 * half.z,
         ]
     };

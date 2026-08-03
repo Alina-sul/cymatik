@@ -96,15 +96,15 @@ pub fn envelope_hull(voice: &VoiceParams) -> [f32; config::WAVETABLE_LEN] {
     hull
 }
 
-/// Vertical wobble of the whole form at time `time_s`, for **animating the
-/// LFO**: when the LFO is on the surface bobs up and down at its rate, deeper
-/// with its depth. `0` when the LFO is off. The caller adds this to the drawn
-/// baseline each frame, so the form visibly wobbles as the LFO runs.
-pub fn lfo_wobble(voice: &VoiceParams, time_s: f32) -> f32 {
+/// The bipolar LFO value (−depth…+depth) at animation `phase` (in turns), or
+/// `0` when the LFO is off. The caller advances `phase` by `rate·dt` each frame
+/// and applies this to whatever the LFO targets (amplitude, pitch, filter), so
+/// the form animates the way the *sound* actually modulates.
+pub fn lfo_value(voice: &VoiceParams, phase: f32) -> f32 {
     if voice.lfo_target == LfoTarget::Off {
         return 0.0;
     }
-    voice.lfo_depth * 0.35 * (std::f32::consts::TAU * voice.lfo_rate * time_s).sin()
+    voice.lfo_depth * (std::f32::consts::TAU * phase).sin()
 }
 
 /// Carrier cycles drawn across a shape's length, under its envelope hull.

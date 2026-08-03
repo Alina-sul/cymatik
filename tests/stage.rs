@@ -243,25 +243,28 @@ fn form_profile_shows_the_envelope_hull() {
 }
 
 #[test]
-fn lfo_wobble_bobs_over_time_when_on() {
-    use cymatik::dsp::form::lfo_wobble;
+fn lfo_value_oscillates_when_on() {
+    use cymatik::dsp::form::lfo_value;
     use cymatik::dsp::lfo::LfoTarget;
     use cymatik::dsp::voice::VoiceParams;
     let on = VoiceParams {
         lfo_target: LfoTarget::Amp,
-        lfo_rate: 4.0,
-        lfo_depth: 1.0,
+        lfo_depth: 0.8,
         ..Default::default()
     };
-    // Off → no wobble at any time.
     let off = VoiceParams {
         lfo_target: LfoTarget::Off,
         ..on
     };
-    assert_eq!(lfo_wobble(&off, 0.3), 0.0);
-    // On → it varies with time (bobs), reaching a clear peak within a cycle.
+    // Off → always zero.
+    assert_eq!(lfo_value(&off, 0.3), 0.0);
+    // On → bipolar, peaks at ±depth over a phase cycle.
     let peak = (0..100)
-        .map(|i| lfo_wobble(&on, i as f32 / 400.0).abs())
-        .fold(0.0f32, f32::max);
-    assert!(peak > 0.2, "LFO wobble too weak ({peak})");
+        .map(|i| lfo_value(&on, i as f32 / 100.0))
+        .fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(
+        (peak - 0.8).abs() < 0.02,
+        "LFO value should peak at depth ({peak})"
+    );
+    assert!(lfo_value(&on, 0.25) > 0.5 && lfo_value(&on, 0.75) < -0.5);
 }
