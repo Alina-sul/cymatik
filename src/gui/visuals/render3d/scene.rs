@@ -56,14 +56,19 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// Adds a bar at the stage center (nudged up per existing shape so stacked
-    /// adds stay visible) and selects it. No-op at the `MAX_SHAPES` cap.
+    /// Adds a bar and selects it. No-op at the `MAX_SHAPES` cap.
+    ///
+    /// New bars stagger across the loop (four time slots) while stepping up in
+    /// pitch, so repeated adds land as a visible, audible arpeggio rather than
+    /// an overlapping stack (bars at one spot merge visually into a column).
     pub fn add_bar(&mut self) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
         }
+        let i = self.shapes.len() as f32;
+        let slot = (self.shapes.len() % 4) as f32;
         let mut shape = Shape {
-            center: Vec3::new(0.0, -0.2 + 0.2 * self.shapes.len() as f32, 0.0),
+            center: Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
             half: DEFAULT_HALF,
         };
         shape.clamp_to_stage();
