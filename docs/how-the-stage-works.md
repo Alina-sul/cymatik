@@ -71,6 +71,12 @@ In the toolbar above the stage:
   **mute** (silence one shape without deleting it — it stays faintly drawn),
   **duplicate**, and **delete**.
 
+**Play notes to place them (record mode).** Toggle **`⏺ record`** in the top bar,
+then play the keyboard (computer keys or the on-screen piano): each note you
+play drops a bar at that pitch, at wherever the playhead is right now. Play a
+little phrase and it writes itself onto the stage as a row of bars. With record
+off, the keyboard just auditions the live voice without placing anything.
+
 With the mouse:
 
 - **Click** a shape to select it (it glows brightest).

@@ -135,9 +135,11 @@ moving on.
   runs through the synth's filter → drive → delay using the same `VoiceParams` the panel
   edits (the pivot's "synth demotes to a modifier" made audible); delay tails ring out
   after the stage empties. Envelope/keyboard stay live-voice-only. (PR #17)
-- **Phase C1 + C2 (controls polish) — in progress (batched PR).** C1: top-bar `⯇ controls`
-  toggle hides the right column (`app.rs`) so the visuals fill the window. C2: per-shape
-  `level` + `muted` on `Shape`, stage toolbar gains clear / duplicate / per-shape vol + mute
-  (muted shapes drawn faint, skipped in rasterize). Next: C3 stage↔looper ties · **Phase D**
-  authoring the stage from the panel (play-to-place, waveform-per-shape, freeform shapes) —
-  see `docs/design-shapes-to-sound.md` §7, each its own design-first PR.
+- **Phase C1 + C2 (controls polish) — done.** C1: top-bar `⯇ controls` toggle hides the
+  right column so the visuals fill the window. C2: per-shape `level` + `muted` on `Shape`,
+  stage toolbar gains clear / duplicate / per-shape vol + mute. (PR #18)
+- **Phase D (author the stage from the panel) — in progress (§7 of design doc).** **D0
+  play-to-place:** a top-bar `⏺ record` toggle; while on, keyboard/piano note-ons place a
+  one-semitone bar at that pitch and the live playhead (`Scene::add_note_bar`,
+  `process_key_events` now returns note-ons). Off = audition only. Next D slices:
+  waveform→shape-timbre, note-length→bar-length, freeform shapes.

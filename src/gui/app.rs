@@ -77,6 +77,9 @@ pub struct CymatikApp {
     /// Whether the right-hand controls column is hidden so the visuals fill
     /// the window — "manage the sound by visuals only".
     controls_collapsed: bool,
+    /// Stage-record mode (Phase D): while on, playing a note also places its
+    /// shape on the stage at the current playhead. Off = audition only.
+    record: bool,
 }
 
 impl CymatikApp {
@@ -120,6 +123,7 @@ impl CymatikApp {
             cmap_editor: ColorMapEditor::default(),
             show_colors: false,
             controls_collapsed: false,
+            record: false,
         }
     }
 
@@ -203,7 +207,9 @@ impl eframe::App for CymatikApp {
         self.analyze();
 
         // Computer-keyboard play (also bumps the trigger on fresh presses).
-        keyboard::process_key_events(&ctx, &mut self.params, &mut self.keyboard_state);
+        // In record mode the returned note-ons place shapes on the stage.
+        let mut note_ons =
+            keyboard::process_key_events(&ctx, &mut self.params, &mut self.keyboard_state);
 
         let mut mouse_note = None;
         egui::CentralPanel::default().show(ui, |ui| {
@@ -234,6 +240,14 @@ impl eframe::App for CymatikApp {
                         .clicked()
                     {
                         self.controls_collapsed = !self.controls_collapsed;
+                    }
+                    // Stage-record: play a note → place its shape on the stage.
+                    if ui
+                        .selectable_label(self.record, "⏺ record")
+                        .on_hover_text("Play notes to place shapes on the stage")
+                        .clicked()
+                    {
+                        self.record = !self.record;
                     }
                 });
             });
@@ -267,6 +281,20 @@ impl eframe::App for CymatikApp {
                 self.cmap_editor.ui(ui, &mut self.colormap);
             });
         self.show_colors = open;
+
+        // A freshly pressed piano key is a note-on too (checked before
+        // `apply_play_state` consumes `prev_mouse_note`).
+        if let Some(note) = mouse_note
+            && mouse_note != self.prev_mouse_note
+        {
+            note_ons.push(note);
+        }
+        // Record mode: each note-on drops its shape at the live playhead.
+        if self.record {
+            for note in note_ons {
+                self.stage.scene.add_note_bar(note, self.stage.playhead);
+            }
+        }
 
         keyboard::apply_play_state(
             &mut self.params,
