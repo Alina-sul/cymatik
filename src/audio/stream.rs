@@ -1,6 +1,6 @@
 //! Builds the cpal output stream and renders the voice in the audio callback.
 
-use crate::dsp::stage::{StageBank, StageChain, StageGrid};
+use crate::dsp::stage::{StageSnapshot, StageVoices};
 use crate::dsp::voice::Voice;
 use crate::edge::Edge;
 use crate::looper::{Looper, LooperState};
@@ -17,7 +17,7 @@ pub(super) fn build<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mut params_rx: Output<Params>,
-    mut stage_grid_rx: Output<StageGrid>,
+    mut stage_snap_rx: Output<StageSnapshot>,
     mut scope_tx: SampleProducer,
     mut looper_state_tx: Input<LooperState>,
     mut stage_playhead_tx: Input<f32>,
@@ -36,8 +36,7 @@ where
 
     let mut voice = Voice::new(sample_rate);
     let mut looper = Looper::new(sample_rate);
-    let mut stage = StageBank::new(sample_rate);
-    let mut stage_chain = StageChain::new(sample_rate);
+    let mut stage = StageVoices::new(sample_rate);
     // Audio-thread-local play state, edge-detected against the snapshot.
     let mut trigger_edge = Edge::default();
     let mut gate_open = false;
@@ -50,7 +49,6 @@ where
             // Latest control snapshot from the GUI (wait-free).
             let params = *params_rx.read();
             voice.set_params(&params.voice);
-            stage_chain.set_params(&params.voice);
             looper.apply_control(&params.looper);
 
             // A new note-on bumps the trigger: retrigger the envelope, but only
@@ -72,10 +70,12 @@ where
             // Publish looper display state for the GUI (wait-free).
             looper_state_tx.write(looper.state());
 
-            // Latest stage grid from the GUI (wait-free); the playhead sweeps
-            // it whether or not it currently sounds.
-            let grid = stage_grid_rx.read();
-            let stage_live = params.stage.level > 0.0 && (grid.has_content() || !stage.is_quiet());
+            // Latest stage snapshot from the GUI (wait-free). Each present
+            // shape's voice params refresh once here; the playhead sweeps
+            // whether or not the stage currently sounds.
+            let snap = *stage_snap_rx.read();
+            stage.set_params(&snap);
+            let stage_live = params.stage.level > 0.0 && (snap.any_present() || stage.is_active());
 
             // Fast path: nothing can make sound — voice silent, delay dry,
             // looper idle, stage empty or muted. Feed silence to the scope so
@@ -93,21 +93,12 @@ where
             }
 
             for frame in output.chunks_mut(channels) {
-                // The stage voice runs through its modifier chain (the synth's
-                // filter → drive → delay, same knobs) and sums beside the live
-                // voice; the looper mixes its playing loops under (and
-                // records) the live voice only. With the stage itself quiet
-                // the chain still processes silence so a delay tail rings out
-                // (the fast path above already requires a dry delay).
-                // Gain staging mirrors the voice: source → filter → drive →
-                // delay, with the stage level as the post-fader — so drive
-                // sees the signal hot enough to actually saturate, and muting
-                // the level also mutes the tail.
+                // The stage runs its per-shape voice bank (each shape a full
+                // voice, gated by the playhead crossing its length) and sums
+                // beside the live voice, scaled by the stage level; the looper
+                // mixes its playing loops under (and records) the live voice.
                 let stage_out = if stage_live {
-                    let raw = stage.tick(grid, params.stage.loop_secs, &params.voice.wavetable);
-                    stage_chain.process(raw, &params.voice) * params.stage.level
-                } else if params.voice.delay_mix > 0.0 {
-                    stage_chain.process(0.0, &params.voice) * params.stage.level
+                    stage.tick(&snap, params.stage.loop_secs) * params.stage.level
                 } else {
                     0.0
                 };

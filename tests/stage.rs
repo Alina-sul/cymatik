@@ -1,28 +1,35 @@
-//! Stage-voice integration tests: the grid, the semitone bin mapping, and the
-//! oscillator bank (silence, pitch, click-free onsets, timbre morph, playhead).
+//! Stage voice-bank integration tests (Phase E): each shape is a `Voice` gated
+//! by the loop playhead crossing its time-span.
 
 use cymatik::dsp::config;
-use cymatik::dsp::stage::{StageBank, StageGrid, bin_freq};
+use cymatik::dsp::stage::{ShapeVoice, StageSnapshot, StageVoices, bin_freq};
+use cymatik::dsp::voice::VoiceParams;
+use cymatik::measure::rms;
 
 const SR: f32 = 48_000.0;
 
-/// A grid with one full row: `bin` sounds in every time column.
-fn row_grid(bin: usize, timbre: f32) -> StageGrid {
-    let mut g = StageGrid::default();
-    for col in 0..config::STAGE_TIME_STEPS {
-        g.amp[col][bin] = 1.0;
-        g.timbre[col][bin] = timbre;
-    }
-    g
+/// A snapshot with one present voice at pitch `bin`, spanning `[start, end)`.
+fn one_voice(bin: usize, start: f32, end: f32) -> StageSnapshot {
+    let mut snap = StageSnapshot::default();
+    snap.voices[0] = ShapeVoice {
+        params: VoiceParams {
+            freq_hz: bin_freq(bin),
+            ..Default::default()
+        },
+        start,
+        end,
+        present: true,
+    };
+    snap
 }
 
-/// Renders `n` samples from the bank over `grid` (sine timbre path unless the
-/// grid says otherwise; `table` is the drawn-wavetable morph target).
-fn render(bank: &mut StageBank, grid: &StageGrid, table: &[f32], n: usize) -> Vec<f32> {
-    (0..n).map(|_| bank.tick(grid, 1.0, table)).collect()
+/// Renders `n` samples from the bank over a 1-second loop.
+fn render(stage: &mut StageVoices, snap: &StageSnapshot, n: usize) -> Vec<f32> {
+    stage.set_params(snap);
+    (0..n).map(|_| stage.tick(snap, 1.0)).collect()
 }
 
-/// Estimates frequency by zero-crossing count (fine for a single sine).
+/// Estimates frequency by counting rising zero-crossings.
 fn zero_crossing_freq(samples: &[f32]) -> f32 {
     let crossings = samples
         .windows(2)
@@ -32,169 +39,93 @@ fn zero_crossing_freq(samples: &[f32]) -> f32 {
 }
 
 #[test]
-fn grid_content_detection() {
-    let mut g = StageGrid::default();
-    assert!(!g.has_content());
-    g.amp[3][7] = 0.5;
-    assert!(g.has_content());
-}
-
-#[test]
 fn bin_freq_is_equal_tempered_from_the_stage_floor() {
     assert!((bin_freq(0) - config::STAGE_MIN_FREQ_HZ).abs() < 1e-3);
-    // One octave up = 12 bins = exactly double.
     assert!((bin_freq(12) - 2.0 * bin_freq(0)).abs() < 1e-2);
     assert!((bin_freq(24) - 4.0 * bin_freq(0)).abs() < 1e-2);
 }
 
 #[test]
-fn empty_grid_stays_silent() {
-    let mut bank = StageBank::new(SR);
-    let out = render(&mut bank, &StageGrid::default(), &[], 4_800);
+fn empty_snapshot_is_silent() {
+    let mut stage = StageVoices::new(SR);
+    let out = render(&mut stage, &StageSnapshot::default(), 4_800);
     assert!(out.iter().all(|&s| s == 0.0));
-    assert!(bank.is_quiet());
+    assert!(!stage.is_active());
 }
 
 #[test]
-fn full_row_sounds_at_the_bin_frequency() {
+fn absent_and_present_slots() {
+    let mut snap = StageSnapshot::default();
+    assert!(!snap.any_present());
+    snap.voices[3].present = true;
+    assert!(snap.any_present());
+}
+
+#[test]
+fn a_full_span_voice_sounds_at_its_pitch() {
     let bin = 24; // two octaves above the floor
-    let mut bank = StageBank::new(SR);
-    let grid = row_grid(bin, 0.0);
-    // Skip the onset ramp, then measure a full second.
-    render(&mut bank, &grid, &[], 4_800);
-    let out = render(&mut bank, &grid, &[], SR as usize);
-    assert!(!bank.is_quiet());
+    let snap = one_voice(bin, 0.0, 1.0);
+    let mut stage = StageVoices::new(SR);
+    // Skip the attack, then measure a steady window.
+    render(&mut stage, &snap, 4_800);
+    let out = render(&mut stage, &snap, SR as usize / 2);
+    assert!(stage.is_active());
     let f = zero_crossing_freq(&out);
     assert!(
-        (f - bin_freq(bin)).abs() / bin_freq(bin) < 0.02,
+        (f - bin_freq(bin)).abs() / bin_freq(bin) < 0.03,
         "measured {f} Hz, expected {}",
         bin_freq(bin)
     );
 }
 
 #[test]
-fn onset_is_smoothed_not_stepped() {
-    let mut bank = StageBank::new(SR);
-    let grid = row_grid(30, 0.0);
-    let out = render(&mut bank, &grid, &[], 2_400);
-    let max_step = out
-        .windows(2)
-        .map(|w| (w[1] - w[0]).abs())
-        .fold(0.0f32, f32::max);
-    // A hard cell edge would jump by ~STAGE_GAIN in one sample; the one-pole
-    // slew keeps per-sample movement well below that.
-    assert!(max_step < 0.05, "max per-sample step {max_step}");
+fn a_voice_sounds_in_its_span_and_fades_after() {
+    // A voice over the first quarter of the loop; the playhead starts at 0.
+    let snap = one_voice(24, 0.0, 0.25);
+    let mut stage = StageVoices::new(SR);
+    let loop_out = render(&mut stage, &snap, SR as usize);
+    let n = loop_out.len();
+    // Loud inside the span…
+    assert!(rms(&loop_out[0..n / 8]) > 0.02);
+    // …and quiet late in the loop, after the release tail has died.
+    assert!(rms(&loop_out[(n * 9 / 10)..]) < 0.01);
 }
 
 #[test]
-fn timbre_morphs_toward_the_drawn_wavetable() {
-    // A square-ish drawn cycle, clearly different from a sine.
-    let table: Vec<f32> = (0..config::WAVETABLE_LEN)
-        .map(|i| {
-            if i < config::WAVETABLE_LEN / 2 {
-                1.0
-            } else {
-                -1.0
-            }
-        })
-        .collect();
-    let render_settled = |timbre: f32| {
-        let mut bank = StageBank::new(SR);
-        let grid = row_grid(24, timbre);
-        render(&mut bank, &grid, &table, 4_800);
-        render(&mut bank, &grid, &table, 4_800)
-    };
-    let sine_out = render_settled(0.0);
-    let table_out = render_settled(1.0);
-    // The waveforms must actually differ (beyond tiny numeric noise).
-    let diff = sine_out
-        .iter()
-        .zip(&table_out)
-        .map(|(a, b)| (a - b).abs())
-        .fold(0.0f32, f32::max);
-    assert!(
-        diff > 0.05,
-        "timbre morph changed nothing (max diff {diff})"
-    );
+fn a_muted_or_absent_voice_makes_no_sound() {
+    let mut snap = one_voice(24, 0.0, 1.0);
+    snap.voices[0].present = false; // muted → absent slot
+    let mut stage = StageVoices::new(SR);
+    let out = render(&mut stage, &snap, 4_800);
+    assert!(out.iter().all(|&s| s.abs() < 1e-6));
 }
 
 #[test]
 fn playhead_sweeps_and_wraps() {
-    let mut bank = StageBank::new(SR);
-    // Half a 1-second loop → phase 0.5; a full loop wraps back near zero.
-    bank.advance_silent(SR as usize / 2, 1.0);
-    assert!((bank.playhead() - 0.5).abs() < 1e-3);
-    bank.advance_silent(SR as usize / 2, 1.0);
-    assert!(bank.playhead() < 1e-3 || bank.playhead() > 0.999);
+    let mut stage = StageVoices::new(SR);
+    stage.advance_silent(SR as usize / 2, 1.0);
+    assert!((stage.playhead() - 0.5).abs() < 1e-3);
+    stage.advance_silent(SR as usize / 2, 1.0);
+    assert!(stage.playhead() < 1e-3 || stage.playhead() > 0.999);
 }
 
 #[test]
-fn single_cell_sounds_only_in_its_column() {
-    let mut grid = StageGrid::default();
-    grid.amp[0][24] = 1.0; // first column only
-    let mut bank = StageBank::new(SR);
-    // First column of a 1 s loop: sound. Late in the loop: faded to silence.
-    let early = render(&mut bank, &grid, &[], 2_000);
-    bank.advance_silent(SR as usize / 2, 1.0);
-    let late = render(&mut bank, &grid, &[], 2_000);
-    assert!(early.iter().any(|&s| s.abs() > 0.01));
-    assert!(late.iter().all(|&s| s.abs() < 0.01));
-}
-
-// --- Modifier chain (Phase C) ---
-
-#[test]
-fn chain_lowpass_attenuates_a_high_row() {
-    use cymatik::dsp::stage::StageChain;
-    use cymatik::dsp::voice::VoiceParams;
-    use cymatik::measure::rms;
-
-    let bin = 40; // ~660 Hz, far above the closed cutoff below
-    let rms_with_cutoff = |cutoff: f32| {
-        let mut bank = StageBank::new(SR);
-        let mut chain = StageChain::new(SR);
-        let p = VoiceParams {
-            cutoff_hz: cutoff,
-            delay_mix: 0.0,
-            ..Default::default()
+fn several_voices_sum_together() {
+    // A chord: three present voices over the whole loop.
+    let mut snap = StageSnapshot::default();
+    for (slot, bin) in [(0, 12), (1, 16), (2, 19)] {
+        snap.voices[slot] = ShapeVoice {
+            params: VoiceParams {
+                freq_hz: bin_freq(bin),
+                ..Default::default()
+            },
+            start: 0.0,
+            end: 1.0,
+            present: true,
         };
-        chain.set_params(&p);
-        let grid = row_grid(bin, 0.0);
-        // Settle the onset ramp + filter, then measure.
-        for _ in 0..4_800 {
-            chain.process(bank.tick(&grid, 1.0, &[]), &p);
-        }
-        let out: Vec<f32> = (0..SR as usize)
-            .map(|_| chain.process(bank.tick(&grid, 1.0, &[]), &p))
-            .collect();
-        rms(&out)
-    };
-    let open = rms_with_cutoff(20_000.0);
-    let closed = rms_with_cutoff(100.0);
-    assert!(
-        closed < open * 0.25,
-        "closed-filter rms {closed} not well below open {open}"
-    );
-}
-
-#[test]
-fn chain_delay_rings_after_the_stage_goes_quiet() {
-    use cymatik::dsp::stage::StageChain;
-    use cymatik::dsp::voice::VoiceParams;
-
-    // Wet-only mix: the output is exactly the echo.
-    let p = VoiceParams {
-        delay_time: 0.01,
-        delay_feedback: 0.0,
-        delay_mix: 1.0,
-        ..Default::default()
-    };
-    let mut chain = StageChain::new(SR);
-    chain.set_params(&p);
-    // A short burst, then silence: the echo must surface in the tail.
-    for _ in 0..480 {
-        chain.process(0.5, &p);
     }
-    let tail: Vec<f32> = (0..960).map(|_| chain.process(0.0, &p)).collect();
-    assert!(tail.iter().any(|&s| s.abs() > 0.01), "no delay tail heard");
+    let mut stage = StageVoices::new(SR);
+    render(&mut stage, &snap, 4_800);
+    let out = render(&mut stage, &snap, 4_800);
+    assert!(rms(&out) > 0.02, "chord produced no sound");
 }

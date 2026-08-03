@@ -135,9 +135,18 @@ moving on.
   runs through the synth's filter → drive → delay using the same `VoiceParams` the panel
   edits (the pivot's "synth demotes to a modifier" made audible); delay tails ring out
   after the stage empties. Envelope/keyboard stay live-voice-only. (PR #17)
-- **Phase C1 + C2 (controls polish) — in progress (batched PR).** C1: top-bar `⯇ controls`
-  toggle hides the right column (`app.rs`) so the visuals fill the window. C2: per-shape
-  `level` + `muted` on `Shape`, stage toolbar gains clear / duplicate / per-shape vol + mute
-  (muted shapes drawn faint, skipped in rasterize). Next: C3 stage↔looper ties · **Phase D**
-  authoring the stage from the panel (play-to-place, waveform-per-shape, freeform shapes) —
-  see `docs/design-shapes-to-sound.md` §7, each its own design-first PR.
+- **Phase C1 + C2 (controls polish) — done.** C1: top-bar `⯇ controls` toggle hides the
+  right column so the visuals fill the window. C2: per-shape `level` + `muted` on `Shape`,
+  stage toolbar gains clear / duplicate / per-shape vol + mute. (PR #18)
+- **Phase E (each shape is a Voice) — in progress.** Big rewrite of the stage engine: the
+  amp/timbre grid + oscillator bank (`StageGrid`/`StageBank`) and the C0 stage-wide
+  `StageChain` are **replaced** by a **per-shape voice bank**. Each `Shape` carries a full
+  `VoiceParams`; the GUI ships a `StageSnapshot` (`[ShapeVoice; 16]` = params + loop-time
+  span); the audio `StageVoices` runs one real `Voice` per slot, firing note-on/off as the
+  playhead crosses each shape's X-span. So **length = note duration** (envelope plays over
+  it), **height = pitch**, and the **whole sound panel edits the selected shape's voice**
+  (`right_column` takes `Option<&mut VoiceParams>`; pitch/noise/drone hidden while editing a
+  shape). **⌥-drag** in the viewport resizes a shape (length = duration, height = pitch
+  span), synced with the toolbar size fields. Branch `phase/E1-shape-voices`. Design +
+  memory: `stage-shape-as-voice`. Remaining E steps: form→wavetable
+  (silhouette/palette/roughness) · sketch mode.

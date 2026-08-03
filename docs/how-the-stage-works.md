@@ -19,7 +19,7 @@ how it sounds:
 | --- | --- | --- |
 | **Y** | up / down | **Pitch.** Higher = higher note. The box spans four octaves (C2 at the floor to B5 at the ceiling), snapped to semitones — real notes, not arbitrary frequencies. |
 | **X** | left / right (the long axis) | **Time.** The playhead plane sweeps from one end to the other and wraps around — one sweep is one loop. A shape's *horizontal position* is *when* it plays; its *length* is *how long*. |
-| **Z** | front / back | **Timbre** (tone color). At the front a shape sings as a pure sine — the plainest possible tone. Pushed toward the back it morphs into **the wave you drew** on the 2D `draw` canvas. Front = clean, back = whatever character you sketched. |
+| **Z** | front / back | **Timbre** (tone color). At the front a shape sings as a pure sine — the plainest possible tone. Pushed toward the back it morphs into its **character waveform** (sine / triangle / saw / square, or the wave you drew on the 2D `draw` canvas). Front = clean, back = full character. Pick the character per shape in the toolbar, or set it before placing via the oscillator's waveform selector. |
 
 So one shape reads as a sentence: *"play **this note** (height), starting
 **here** and lasting **this long** (position and length), with **this tone**
@@ -45,19 +45,17 @@ the same color language.
 
 ## 3. What the playhead actually plays
 
-Behind the scenes the stage is turned into a grid — think of a piece of graph
-paper wrapped over the box's side: **64 time columns** across, **48 semitone
-rows** up. A shape simply fills the cells it covers. This happens every frame,
-so the sound updates the instant you move something.
+Each shape is a **complete synth voice** — the same engine the keyboard plays
+(oscillator + filter + envelope + delay). The stage runs up to 16 of them at
+once. As the sweeping playhead **enters** a shape it fires that voice's
+note-on, and **leaves** fires its note-off — so the shape's **length is the
+note's duration**, and its envelope (attack/decay/sustain/release) plays out
+over that span. Its **height** sets the pitch. Its **voice settings** — the
+right panel while it's selected — are its tone.
 
-The audio engine holds one tiny oscillator per semitone row — 48 of them.
-As the playhead enters a column, each filled cell's oscillator fades in (a few
-milliseconds, so there are no clicks) at that row's exact note frequency; empty
-cells fade out. The cell also carries its shape's **depth**, which sets how far
-that oscillator is morphed from a sine toward your drawn wave.
-
-That's the entire mechanism: *geometry → grid → oscillators*. There is no
-hidden sequencer — the "score" literally is the shape layout.
+That's the whole mechanism: *each shape is a note with its own voice, gated by
+its position in the loop*. There is no hidden sequencer; the "score" is the
+shapes themselves.
 
 ## 4. The controls
 
@@ -71,12 +69,19 @@ In the toolbar above the stage:
   **mute** (silence one shape without deleting it — it stays faintly drawn),
   **duplicate**, and **delete**.
 
-With the mouse:
+**Select a shape → the whole right panel edits it.** Click a bar and the entire
+sound panel — **Oscillator, Filter, Envelope, Effects, …** — switches to editing
+*that shape's voice*. Change its filter cutoff, its attack, its delay: it's a
+full synth voice. Deselect (click empty space) and the panel goes back to the
+live keyboard voice. Same controls you use for the synth, now shaping the block.
 
+With the mouse:
 - **Click** a shape to select it (it glows brightest).
 - **Drag** a shape to move it in the *time × pitch* wall — the everyday
-  musical moves.
-- **⇧ + drag** to move it in the *time × depth* floor — changing its tone.
+  musical moves; **⇧-drag** moves it on the floor plane instead.
+- **⌥-drag** (Option) to **resize** it — wider = a longer note, taller = a
+  wider pitch span. The toolbar's length/height/depth fields track the drag,
+  and editing them resizes the shape.
 - **Drag empty space** to orbit the camera; **scroll** to zoom.
 
 ## 5. How it fits the rest of the app

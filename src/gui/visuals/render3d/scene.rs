@@ -5,7 +5,9 @@
 use super::camera::{Ray, Vec3};
 use super::mesh::{HALF_X, HALF_Y, HALF_Z};
 use crate::dsp::config;
-use crate::dsp::stage::StageGrid;
+use crate::dsp::osc::Waveform;
+use crate::dsp::stage::{ShapeVoice, StageSnapshot, bin_freq};
+use crate::dsp::voice::VoiceParams;
 
 /// Maximum number of shapes on the stage. Chosen to match the bounded voice
 /// bank planned for Phase B2 (one sounding shape per voice, worst case).
@@ -17,29 +19,48 @@ pub const DEFAULT_HALF: Vec3 = Vec3::new(0.4, 0.12, 0.12);
 /// Half-extent limits when resizing, per axis (min keeps shapes pickable).
 pub const HALF_RANGE: (f32, f32) = (0.05, 1.0);
 
-/// One placed shape: an axis-aligned box, `center ± half`.
+/// One placed shape — a full synth voice in space (Phase E).
 ///
-/// The position is the music (X = when, Y = pitch, Z = timbre); the extents
-/// are the articulation (length = duration, height = cluster spread); `level`
-/// is its volume in the mix and `muted` silences it without deleting it.
+/// The geometry is the music: **X = when it plays and how long** (its length is
+/// the note duration the playhead gates), **Y = pitch**, and the box itself is
+/// the note. `voice` holds its whole synth voice (waveform, filter, envelope,
+/// delay, level = `voice.master`); `muted` silences it without deleting it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub center: Vec3,
     pub half: Vec3,
-    /// Output level of this shape's cells (0–1).
-    pub level: f32,
-    /// When true the shape is skipped in `rasterize` (silent) but still drawn.
+    /// When true the shape is skipped (silent) but still drawn.
     pub muted: bool,
+    /// The shape's full synth voice. Its `freq_hz` is overwritten from the
+    /// shape's height when the snapshot is built.
+    pub voice: VoiceParams,
 }
 
 impl Shape {
-    /// A shape at `center` with half-extents `half`, full level, unmuted.
+    /// A shape at `center` with half-extents `half`, a default voice, unmuted.
     pub fn new(center: Vec3, half: Vec3) -> Self {
         Self {
             center,
             half,
-            level: 1.0,
             muted: false,
+            voice: VoiceParams::default(),
+        }
+    }
+
+    /// Resizes the length half-extent, scaling the voice's envelope times with
+    /// it — the geometry ⇄ sound coupling: a note twice as long attacks,
+    /// decays, and releases twice as slowly. (The panel's envelope sliders
+    /// perform the inverse: editing them re-lengths the shape.)
+    pub fn resize_length(&mut self, new_half_x: f32) {
+        let old = self.half.x;
+        self.half.x = new_half_x;
+        self.clamp_to_stage();
+        if old > 1e-5 {
+            let f = self.half.x / old;
+            let a = &mut self.voice.adsr;
+            a.attack = (a.attack * f).clamp(0.0, config::ATTACK_MAX_S);
+            a.decay = (a.decay * f).clamp(0.0, config::DECAY_MAX_S);
+            a.release = (a.release * f).clamp(0.0, config::RELEASE_MAX_S);
         }
     }
 
@@ -75,17 +96,21 @@ impl Scene {
     ///
     /// New bars stagger across the loop (four time slots) while stepping up in
     /// pitch, so repeated adds land as a visible, audible arpeggio rather than
-    /// an overlapping stack (bars at one spot merge visually into a column).
-    pub fn add_bar(&mut self) {
+    /// an overlapping stack. They sit toward the **back** (high timbre) so the
+    /// bar's `waveform` is heard immediately; drag it forward to soften toward
+    /// a pure sine.
+    pub fn add_bar(&mut self, waveform: Waveform) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
         }
         let i = self.shapes.len() as f32;
         let slot = (self.shapes.len() % 4) as f32;
+        let z = HALF_Z - DEFAULT_HALF.z; // back of the stage → waveform voiced
         let mut shape = Shape::new(
-            Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
+            Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, z),
             DEFAULT_HALF,
         );
+        shape.voice.waveform = waveform;
         shape.clamp_to_stage();
         self.push_selected(shape);
     }
@@ -138,49 +163,37 @@ impl Scene {
             .map(|(i, _)| i)
     }
 
-    /// Rasterizes the shapes into `grid`: every cell a shape covers gets that
-    /// shape's level, and its depth becomes the cell's timbre (front of stage
-    /// = 0 = sine, back = 1 = the drawn wavetable). Muted shapes are skipped;
-    /// overlaps keep the later shape's level and timbre.
-    pub fn rasterize(&self, grid: &mut StageGrid) {
-        *grid = StageGrid::default();
-        for s in &self.shapes {
-            if s.muted || s.level <= 0.0 {
+    /// Writes the scene into `snap`: one voice slot per shape, its params from
+    /// `shape.voice` (pitch overwritten from the shape's height) and its
+    /// time-span from the shape's X extent. Muted shapes leave their slot
+    /// absent. Only the first `STAGE_MAX_VOICES` shapes sound (== `MAX_SHAPES`).
+    pub fn write_snapshot(&self, snap: &mut StageSnapshot) {
+        *snap = StageSnapshot::default();
+        for (slot, shape) in snap.voices.iter_mut().zip(&self.shapes) {
+            if shape.muted {
                 continue;
             }
-            let (c0, c1) = span(
-                s.center.x - s.half.x,
-                s.center.x + s.half.x,
-                HALF_X,
-                config::STAGE_TIME_STEPS,
-            );
-            let (b0, b1) = span(
-                s.center.y - s.half.y,
-                s.center.y + s.half.y,
-                HALF_Y,
-                config::STAGE_PITCH_BINS,
-            );
-            let timbre = (s.center.z + HALF_Z) / (2.0 * HALF_Z);
-            for col in c0..=c1 {
-                for bin in b0..=b1 {
-                    grid.amp[col][bin] = s.level;
-                    grid.timbre[col][bin] = timbre;
-                }
-            }
+            let mut params = shape.voice;
+            params.freq_hz = bin_freq(pitch_bin(shape.center.y));
+            let (start, end) = x_span(shape.center.x, shape.half.x);
+            *slot = ShapeVoice {
+                params,
+                start,
+                end,
+                present: true,
+            };
         }
     }
 }
 
-/// Maps the stage-space interval `[lo, hi]` (an axis with half-extent `half`)
-/// to the inclusive index range it covers in a grid of `steps` cells.
-fn span(lo: f32, hi: f32, half: f32, steps: usize) -> (usize, usize) {
-    let cell = |v: f32| ((v + half) / (2.0 * half) * steps as f32) as usize;
-    // Nudge off the exact upper edge so `hi` at the boundary stays in-range.
-    (cell(lo).min(steps - 1), cell(hi - 1e-6).min(steps - 1))
+/// Maps a shape's X extent (`center ± half`) to a loop-time span in `[0, 1)`.
+fn x_span(cx: f32, hx: f32) -> (f32, f32) {
+    let to01 = |x: f32| ((x + HALF_X) / (2.0 * HALF_X)).clamp(0.0, 1.0);
+    (to01(cx - hx), to01(cx + hx))
 }
 
-/// The pitch bin a stage height `y` falls into (what a shape centered there
-/// sounds as) — the display-side twin of the `rasterize` row mapping.
+/// The pitch bin a stage height `y` falls into — its note. Shared by the
+/// snapshot (→ frequency) and the display (→ swatch color).
 pub fn pitch_bin(y: f32) -> usize {
     let bins = config::STAGE_PITCH_BINS;
     (((y + HALF_Y) / (2.0 * HALF_Y) * bins as f32) as usize).min(bins - 1)

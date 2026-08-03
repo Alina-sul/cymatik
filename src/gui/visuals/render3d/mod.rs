@@ -15,6 +15,7 @@ pub mod mesh;
 pub mod scene;
 
 use crate::colormap::ColorMap;
+use crate::dsp::osc::Waveform;
 use crate::dsp::stage::bin_freq;
 use crate::params::StageControl;
 use bytemuck::{Pod, Zeroable};
@@ -36,13 +37,21 @@ const SHAPE_BRIGHTNESS: f32 = 1.0;
 /// Contour alpha for a muted shape — faint, so it reads as present but silent.
 const MUTED_ALPHA: f32 = 0.3;
 
-/// An in-progress shape drag: which shape, the movement plane (`axis = value`),
-/// and the grab offset so the shape doesn't jump to the pointer.
+/// An in-progress shape drag: which shape, the plane it acts in (`axis =
+/// value`), and whether it's a resize (⌥) rather than a move.
+///
+/// `offset` keeps the drag relative so the shape doesn't jump to the pointer:
+/// for a **move** it is `center − grab` (added to the pointer → the center);
+/// for a **resize** it is `half − |grab − center|` per axis (added to the
+/// pointer's distance from `center` → the new half-extent). `center` is the
+/// shape's center at drag start, held fixed while resizing.
 struct DragMove {
     index: usize,
     axis: usize,
     value: f32,
     offset: Vec3,
+    center: Vec3,
+    resize: bool,
 }
 
 /// GUI-side viewport state: the orbit camera, the placed shapes, and whether
@@ -87,6 +96,7 @@ pub fn viewport(
     ui: &mut egui::Ui,
     view: &mut StageView,
     ctl: &mut StageControl,
+    waveform: Waveform,
     colormap: &ColorMap,
     accent: Color32,
 ) {
@@ -100,7 +110,7 @@ pub fn viewport(
         return;
     }
 
-    toolbar(ui, &mut view.scene, ctl);
+    toolbar(ui, &mut view.scene, ctl, waveform);
 
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), ui.available_height()),
@@ -152,17 +162,17 @@ fn linear_rgb(c: Color32) -> [f32; 3] {
 /// The rows above the canvas: a global row (add / clear / loop / level) and,
 /// when a shape is selected, a per-shape row (size / volume / mute / duplicate
 /// / delete).
-fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
+fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, waveform: Waveform) {
     use crate::dsp::config;
 
     ui.horizontal(|ui| {
         let at_cap = scene.shapes.len() >= scene::MAX_SHAPES;
         if ui
             .add_enabled(!at_cap, egui::Button::new("+ bar"))
-            .on_hover_text("place a bar on the stage")
+            .on_hover_text("place a bar on the stage (uses the current waveform)")
             .clicked()
         {
-            scene.add_bar();
+            scene.add_bar(waveform);
         }
         if ui
             .add_enabled(!scene.shapes.is_empty(), egui::Button::new("clear"))
@@ -192,37 +202,12 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
         .on_hover_text("stage output level");
     });
 
-    // Per-shape row: shown only with a selection. Button intents are collected
+    // Per-shape row: shown only with a selection. Size lives in the right
+    // panel ("Shape · size"), synced with ⌥-drag. Button intents are collected
     // while the shape is borrowed, then applied after the borrow ends.
     let (mut duplicate, mut delete) = (false, false);
     if let Some(shape) = scene.selected_mut() {
         ui.horizontal(|ui| {
-            for (label, half, max) in [
-                ("length", &mut shape.half.x, mesh::HALF_X),
-                ("height", &mut shape.half.y, mesh::HALF_Y),
-                ("depth", &mut shape.half.z, mesh::HALF_Z),
-            ] {
-                ui.label(label);
-                let mut size = *half * 2.0;
-                ui.add(
-                    egui::DragValue::new(&mut size)
-                        .speed(0.02)
-                        .range(scene::HALF_RANGE.0 * 2.0..=max * 2.0)
-                        .max_decimals(2),
-                );
-                *half = size * 0.5;
-            }
-            shape.clamp_to_stage();
-
-            ui.separator();
-            ui.label("vol");
-            ui.add(
-                egui::DragValue::new(&mut shape.level)
-                    .speed(0.01)
-                    .range(config::LEVEL_MIN..=config::LEVEL_MAX)
-                    .max_decimals(2),
-            )
-            .on_hover_text("this shape's level");
             if ui
                 .selectable_label(shape.muted, "mute")
                 .on_hover_text("mute this shape")
@@ -230,13 +215,12 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
             {
                 shape.muted = !shape.muted;
             }
-
-            ui.separator();
             duplicate = ui.button("duplicate").clicked();
             delete = ui.button("delete").clicked();
+            ui.weak("size + sound: right panel · ⌥drag = resize");
         });
     } else {
-        ui.weak("drag a shape to move it (⇧ = floor plane) · drag space to orbit");
+        ui.weak("drag = move (⇧ floor) · ⌥drag = resize · drag space = orbit");
     }
     if duplicate {
         scene.duplicate_selected();
@@ -275,22 +259,35 @@ fn handle_input(
         && let Some(pos) = response.interact_pointer_pos()
     {
         let ray = ray_at(pos);
+        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
         view.drag = view.scene.pick(&ray).and_then(|index| {
             view.scene.selected = Some(index);
             let s = view.scene.shapes[index];
-            // ⇧ moves on the floor plane (time × timbre); default is the
-            // "wall" plane (time × pitch) — the primary musical moves.
-            let axis = if ui.input(|i| i.modifiers.shift) {
-                1
-            } else {
-                2
-            };
+            // ⌥ resizes; ⇧ moves on the floor plane (time × depth); plain drag
+            // moves on the "wall" plane (time × pitch). Resize acts on the wall
+            // so it changes length (duration) and height (pitch span).
+            let axis = if shift && !alt { 1 } else { 2 };
             let value = if axis == 1 { s.center.y } else { s.center.z };
-            ray.hit_axis_plane(axis, value).map(|grab| DragMove {
-                index,
-                axis,
-                value,
-                offset: s.center - grab,
+            ray.hit_axis_plane(axis, value).map(|grab| {
+                // Keep the drag relative to where the shape was grabbed so it
+                // doesn't jump: for resize, offset = half − |grab − center|.
+                let offset = if alt {
+                    Vec3::new(
+                        s.half.x - (grab.x - s.center.x).abs(),
+                        s.half.y - (grab.y - s.center.y).abs(),
+                        0.0,
+                    )
+                } else {
+                    s.center - grab
+                };
+                DragMove {
+                    index,
+                    axis,
+                    value,
+                    offset,
+                    center: s.center,
+                    resize: alt,
+                }
             })
         });
     }
@@ -302,14 +299,24 @@ fn handle_input(
                     && let Some(p) = ray_at(pos).hit_axis_plane(drag.axis, drag.value)
                     && let Some(shape) = view.scene.shapes.get_mut(drag.index)
                 {
-                    // Move in the plane only: the normal axis stays put.
-                    let target = p + drag.offset;
-                    if drag.axis == 1 {
-                        shape.center.x = target.x;
-                        shape.center.z = target.z;
+                    if drag.resize {
+                        // ⌥-resize: the half-extents track the pointer's
+                        // distance from the fixed drag-start center, plus the
+                        // grab offset so there's no jump — length on X (which
+                        // stretches the envelope with it), pitch span on Y.
+                        shape.center = drag.center;
+                        shape.resize_length(((p.x - drag.center.x).abs() + drag.offset.x).max(0.0));
+                        shape.half.y = ((p.y - drag.center.y).abs() + drag.offset.y).max(0.0);
                     } else {
-                        shape.center.x = target.x;
-                        shape.center.y = target.y;
+                        // Move in the plane only: the normal axis stays put.
+                        let target = p + drag.offset;
+                        if drag.axis == 1 {
+                            shape.center.x = target.x;
+                            shape.center.z = target.z;
+                        } else {
+                            shape.center.x = target.x;
+                            shape.center.y = target.y;
+                        }
                     }
                     shape.clamp_to_stage();
                 }

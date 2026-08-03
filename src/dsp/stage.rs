@@ -1,48 +1,20 @@
-//! The stage voice (Phase B2): a rasterized shape grid played by a bank of
-//! semitone oscillators.
+//! The stage voice bank (Phase E): **each placed shape is a full [`Voice`]**,
+//! gated by the loop playhead crossing the shape's time-span.
 //!
-//! The GUI rasterizes the 3D scene into a [`StageGrid`] — amplitude and timbre
-//! per (time column × pitch bin) cell, a spectrogram you sculpt — and ships it
-//! over a `triple_buffer`. The [`StageBank`] scans the column under its
-//! playhead each sample and sums one oscillator per active pitch bin, morphing
-//! each between a pure sine and the drawn wavetable by the cell's timbre
-//! (the Z axis of the stage).
+//! The GUI turns the scene into a [`StageSnapshot`] — a fixed bank of
+//! [`ShapeVoice`] entries, each a shape's [`VoiceParams`] plus the loop-time
+//! span it occupies — and ships it over a `triple_buffer`. The audio-thread
+//! [`StageVoices`] runs one real [`Voice`] per slot: when the sweeping playhead
+//! enters a shape's span it fires a note-on (so the envelope opens), and a
+//! note-off when it leaves. A shape's **length is thus its note duration**, its
+//! **height its pitch**, and its whole voice (filter, envelope, delay, …) comes
+//! from its params.
 //!
-//! Everything here is real-time safe: fixed-size arrays, no allocation, no
-//! locks. Per-bin amplitude/timbre are one-pole smoothed so cell edges (the
-//! playhead crossing into a shape) don't click.
+//! Real-time safe: the voices (and their delay lines) are allocated once at
+//! construction; the per-sample path only reads params and sums output.
 
 use crate::dsp::config;
-use crate::dsp::filter::Biquad;
-use crate::dsp::fx::{self, Delay};
-use crate::dsp::voice::VoiceParams;
-
-/// One rasterized frame of the stage: per-cell amplitude and timbre.
-///
-/// Indexed `[time_column][pitch_bin]`; bin 0 is the lowest pitch
-/// ([`config::STAGE_MIN_FREQ_HZ`]), each bin one semitone up. `amp` is 0–1;
-/// `timbre` is 0 (front of stage, pure sine) to 1 (back, the drawn wavetable).
-#[derive(Clone, Copy)]
-pub struct StageGrid {
-    pub amp: [[f32; config::STAGE_PITCH_BINS]; config::STAGE_TIME_STEPS],
-    pub timbre: [[f32; config::STAGE_PITCH_BINS]; config::STAGE_TIME_STEPS],
-}
-
-impl Default for StageGrid {
-    fn default() -> Self {
-        Self {
-            amp: [[0.0; config::STAGE_PITCH_BINS]; config::STAGE_TIME_STEPS],
-            timbre: [[0.0; config::STAGE_PITCH_BINS]; config::STAGE_TIME_STEPS],
-        }
-    }
-}
-
-impl StageGrid {
-    /// Whether any cell has a non-zero amplitude.
-    pub fn has_content(&self) -> bool {
-        self.amp.iter().any(|col| col.iter().any(|&a| a > 0.0))
-    }
-}
+use crate::dsp::voice::{Voice, VoiceParams};
 
 /// The frequency of pitch bin `bin`: [`config::STAGE_MIN_FREQ_HZ`] plus one
 /// equal-tempered semitone per bin.
@@ -50,42 +22,70 @@ pub fn bin_freq(bin: usize) -> f32 {
     config::STAGE_MIN_FREQ_HZ * (bin as f32 / config::SEMITONES_PER_OCTAVE).exp2()
 }
 
-/// Amplitude below which a bin is skipped entirely (fully faded out).
-const BIN_SILENCE: f32 = 1e-4;
-
-/// A bank of one oscillator per pitch bin, driven by the grid column under a
-/// loop playhead the bank advances itself.
-pub struct StageBank {
-    inv_sample_rate: f32,
-    /// One-pole coefficient for the per-bin amp/timbre smoothers.
-    smooth_coeff: f32,
-    /// Loop position in `[0, 1)` — the playhead across the grid's X axis.
-    playhead: f32,
-    /// Per-bin oscillator phase in `[0, 1)`.
-    phases: [f32; config::STAGE_PITCH_BINS],
-    /// Per-bin smoothed amplitude (toward the current cell's `amp`).
-    amps: [f32; config::STAGE_PITCH_BINS],
-    /// Per-bin smoothed timbre (toward the current cell's `timbre`).
-    timbres: [f32; config::STAGE_PITCH_BINS],
-    /// Per-bin frequency, precomputed at construction.
-    freqs: [f32; config::STAGE_PITCH_BINS],
+/// One shape's voice in the GUI→audio snapshot: its synth params plus the
+/// loop-time span `[start, end)` (each in `[0, 1)`) the playhead gates it over.
+#[derive(Clone, Copy)]
+pub struct ShapeVoice {
+    pub params: VoiceParams,
+    pub start: f32,
+    pub end: f32,
+    /// False for empty slots (fewer shapes than the cap) or muted shapes.
+    pub present: bool,
 }
 
-impl StageBank {
-    /// Creates a bank for the given sample rate (Hz).
-    pub fn new(sample_rate: f32) -> Self {
-        let mut freqs = [0.0; config::STAGE_PITCH_BINS];
-        for (bin, f) in freqs.iter_mut().enumerate() {
-            *f = bin_freq(bin);
-        }
+impl Default for ShapeVoice {
+    fn default() -> Self {
         Self {
-            inv_sample_rate: 1.0 / sample_rate,
-            smooth_coeff: (-1.0 / (config::STAGE_SMOOTH_S * sample_rate)).exp(),
+            params: VoiceParams::default(),
+            start: 0.0,
+            end: 0.0,
+            present: false,
+        }
+    }
+}
+
+/// The full stage snapshot: a fixed bank of shape voices, GUI → audio.
+#[derive(Clone, Copy)]
+pub struct StageSnapshot {
+    pub voices: [ShapeVoice; config::STAGE_MAX_VOICES],
+}
+
+impl Default for StageSnapshot {
+    fn default() -> Self {
+        Self {
+            voices: [ShapeVoice::default(); config::STAGE_MAX_VOICES],
+        }
+    }
+}
+
+impl StageSnapshot {
+    /// Whether any slot holds a (present, audible) shape.
+    pub fn any_present(&self) -> bool {
+        self.voices.iter().any(|v| v.present)
+    }
+}
+
+/// The audio-thread bank: one [`Voice`] per slot, each gated by its shape's
+/// time-span as the loop playhead sweeps.
+pub struct StageVoices {
+    voices: Vec<Voice>,
+    /// Whether the playhead was inside slot `i`'s span last sample (for edges).
+    inside: Vec<bool>,
+    /// Loop position in `[0, 1)`.
+    playhead: f32,
+    inv_sample_rate: f32,
+}
+
+impl StageVoices {
+    /// Creates the bank for the given sample rate. All voices (and their delay
+    /// lines) allocate here, before the stream starts.
+    pub fn new(sample_rate: f32) -> Self {
+        let n = config::STAGE_MAX_VOICES;
+        Self {
+            voices: (0..n).map(|_| Voice::new(sample_rate)).collect(),
+            inside: vec![false; n],
             playhead: 0.0,
-            phases: [0.0; config::STAGE_PITCH_BINS],
-            amps: [0.0; config::STAGE_PITCH_BINS],
-            timbres: [0.0; config::STAGE_PITCH_BINS],
-            freqs,
+            inv_sample_rate: 1.0 / sample_rate,
         }
     }
 
@@ -94,106 +94,61 @@ impl StageBank {
         self.playhead
     }
 
-    /// Whether every bin has fully faded out (safe to skip processing).
-    pub fn is_quiet(&self) -> bool {
-        self.amps.iter().all(|&a| a < BIN_SILENCE)
+    /// Whether any voice is still producing sound (a note or a release tail).
+    pub fn is_active(&self) -> bool {
+        self.voices.iter().any(|v| v.is_active())
+    }
+
+    /// Refreshes every voice's params from the snapshot (pitch, waveform,
+    /// filter, envelope, …). Call once per audio block, before the sample loop.
+    pub fn set_params(&mut self, snap: &StageSnapshot) {
+        for (v, s) in self.voices.iter_mut().zip(&snap.voices) {
+            v.set_params(&s.params);
+        }
     }
 
     /// Advances the playhead by `samples` without producing sound (the fast
-    /// path when the stage is silent — the sweep keeps visual time).
+    /// path when the stage is silent — keeps the visual sweep in time).
     pub fn advance_silent(&mut self, samples: usize, loop_secs: f32) {
-        let step = self.playhead_step(loop_secs) * samples as f32;
-        self.playhead = (self.playhead + step).fract();
+        self.playhead = (self.playhead + self.step(loop_secs) * samples as f32).fract();
     }
 
-    /// Renders one sample: advances the playhead, smooths every bin toward the
-    /// current column, and sums the active oscillators. `wavetable` is the
-    /// drawn cycle (the timbre morph target); `loop_secs` is the sweep period.
-    pub fn tick(&mut self, grid: &StageGrid, loop_secs: f32, wavetable: &[f32]) -> f32 {
-        let col = ((self.playhead * config::STAGE_TIME_STEPS as f32) as usize)
-            .min(config::STAGE_TIME_STEPS - 1);
-        self.playhead = (self.playhead + self.playhead_step(loop_secs)).fract();
+    /// Renders one sample: advances the playhead, gates each present voice by
+    /// its span (note-on entering, note-off leaving), and sums the output.
+    pub fn tick(&mut self, snap: &StageSnapshot, loop_secs: f32) -> f32 {
+        let p = self.playhead;
+        self.playhead = (self.playhead + self.step(loop_secs)).fract();
 
         let mut out = 0.0;
-        for bin in 0..config::STAGE_PITCH_BINS {
-            let target = grid.amp[col][bin];
-            // One-pole slew toward the cell's values (click-free cell edges).
-            self.amps[bin] = target + (self.amps[bin] - target) * self.smooth_coeff;
-            if self.amps[bin] < BIN_SILENCE {
-                continue;
+        for (i, v) in self.voices.iter_mut().enumerate() {
+            let s = &snap.voices[i];
+            let inside = s.present && span_contains(s.start, s.end, p);
+            if inside && !self.inside[i] {
+                v.note_on();
+            } else if !inside && self.inside[i] {
+                v.note_off();
             }
-            let t_target = grid.timbre[col][bin];
-            self.timbres[bin] = t_target + (self.timbres[bin] - t_target) * self.smooth_coeff;
-
-            let phase = self.phases[bin];
-            self.phases[bin] = (phase + self.freqs[bin] * self.inv_sample_rate).fract();
-
-            let sine = (phase * std::f32::consts::TAU).sin();
-            let t = self.timbres[bin];
-            // Blend only when the wavetable actually contributes.
-            let sample = if t > 0.0 {
-                sine + (read_wavetable(wavetable, phase) - sine) * t
-            } else {
-                sine
-            };
-            out += self.amps[bin] * sample;
+            self.inside[i] = inside;
+            // Process while gated or while a release/delay tail is still sounding.
+            if inside || v.is_active() {
+                out += v.process();
+            }
         }
         out * config::STAGE_GAIN
     }
 
     /// The per-sample playhead increment for a sweep of `loop_secs`.
-    fn playhead_step(&self, loop_secs: f32) -> f32 {
+    fn step(&self, loop_secs: f32) -> f32 {
         self.inv_sample_rate / loop_secs.max(1e-3)
     }
 }
 
-/// The modifier chain applied to the stage voice (Phase C): the synth's
-/// post-source path — filter → drive → delay — driven by the *same*
-/// [`VoiceParams`] the control panel edits, so the knobs color the shapes'
-/// sound exactly as they color the live voice. (Envelope/keyboard stay
-/// live-voice-only: a loop has no note gate.)
-///
-/// [`VoiceParams`]: crate::dsp::voice::VoiceParams
-pub struct StageChain {
-    filter: Biquad,
-    delay: Delay,
-}
-
-impl StageChain {
-    /// Creates the chain for the given sample rate (Hz). The delay line
-    /// allocates here, before the stream starts — never in `process`.
-    pub fn new(sample_rate: f32) -> Self {
-        Self {
-            filter: Biquad::new(sample_rate),
-            delay: Delay::new(sample_rate),
-        }
+/// Whether playhead `p` lies within the span `[start, end)`, wrapping around
+/// the loop boundary when `start > end`.
+fn span_contains(start: f32, end: f32, p: f32) -> bool {
+    if start <= end {
+        p >= start && p < end
+    } else {
+        p >= start || p < end
     }
-
-    /// Refreshes the filter coefficients from the shared params. Call once per
-    /// audio block, like `Voice::set_params`.
-    pub fn set_params(&mut self, p: &VoiceParams) {
-        self.filter.set(p.filter_type, p.cutoff_hz, p.resonance);
-    }
-
-    /// Processes one stage sample through filter → drive → delay.
-    pub fn process(&mut self, x: f32, p: &VoiceParams) -> f32 {
-        let filtered = self.filter.process(x);
-        let driven = fx::drive(filtered, p.drive);
-        self.delay
-            .process(driven, p.delay_time, p.delay_feedback, p.delay_mix)
-    }
-}
-
-/// Samples one drawn cycle at normalized `phase` with linear interpolation
-/// (the same seamless-loop read as `Osc::tick_wavetable`).
-fn read_wavetable(table: &[f32], phase: f32) -> f32 {
-    if table.is_empty() {
-        return 0.0;
-    }
-    let pos = phase * table.len() as f32;
-    let i = pos as usize;
-    let frac = pos - i as f32;
-    let a = table[i % table.len()];
-    let b = table[(i + 1) % table.len()];
-    a + (b - a) * frac
 }

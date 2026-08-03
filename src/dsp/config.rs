@@ -127,12 +127,12 @@ pub const DEFAULT_LOOP_VOLUME: f32 = 0.8;
 pub const COLORMAP_DEFAULT_LIGHTNESS: f32 = 0.72;
 pub const COLORMAP_DEFAULT_CHROMA: f32 = 0.13;
 
-// --- Stage (3D shapes → sound, Phase B) ---
+// --- Stage (3D shapes → sound, Phase E: each shape is a Voice) ---
 
-/// Time resolution of the stage grid: columns across the X (loop) axis.
-pub const STAGE_TIME_STEPS: usize = 64;
+/// Maximum simultaneous stage voices — one per placed shape (bounded polyphony).
+pub const STAGE_MAX_VOICES: usize = 16;
 
-/// Pitch resolution of the stage grid: one bin per semitone up the Y axis.
+/// Pitch resolution: one bin per semitone up the Y axis.
 pub const STAGE_PITCH_BINS: usize = 48;
 
 /// Frequency of the lowest pitch bin (Hz). C2; with 48 semitone bins the
@@ -149,12 +149,8 @@ pub const DEFAULT_STAGE_LOOP_S: f32 = 2.0;
 pub const STAGE_LOOP_MIN_S: f32 = 0.5;
 pub const STAGE_LOOP_MAX_S: f32 = 8.0;
 
-/// Per-bin amplitude/timbre smoothing time (seconds): long enough to remove
-/// clicks at grid-cell edges, short enough to keep onsets snappy.
-pub const STAGE_SMOOTH_S: f32 = 0.008;
-
-/// Fixed gain applied to the summed bank so a handful of full-level bins
-/// lands well below clipping (headroom for chords/clusters).
+/// Fixed gain applied to the summed voice bank so a handful of full-level
+/// voices lands well below clipping (headroom for chords/clusters).
 pub const STAGE_GAIN: f32 = 0.25;
 
 // --- Master ---

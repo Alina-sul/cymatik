@@ -3,7 +3,8 @@
 //! GPU side isn't exercised here — only the pure math beneath it.
 
 use cymatik::dsp::config;
-use cymatik::dsp::stage::StageGrid;
+use cymatik::dsp::osc::Waveform;
+use cymatik::dsp::stage::{StageSnapshot, bin_freq};
 use cymatik::gui::visuals::render3d::camera::{Mat4, OrbitCamera, Ray, Vec3};
 use cymatik::gui::visuals::render3d::mesh::{self, HALF_X, HALF_Y, HALF_Z};
 use cymatik::gui::visuals::render3d::scene::{MAX_SHAPES, Scene, Shape};
@@ -218,7 +219,7 @@ fn hit_axis_plane_finds_the_crossing() {
 fn add_bar_selects_and_caps_at_max_shapes() {
     let mut scene = Scene::default();
     for i in 0..MAX_SHAPES + 3 {
-        scene.add_bar();
+        scene.add_bar(Waveform::Sine);
         if i < MAX_SHAPES {
             assert_eq!(scene.selected, Some(i));
         }
@@ -230,7 +231,7 @@ fn add_bar_selects_and_caps_at_max_shapes() {
 fn added_bars_lie_inside_the_stage() {
     let mut scene = Scene::default();
     for _ in 0..MAX_SHAPES {
-        scene.add_bar();
+        scene.add_bar(Waveform::Sine);
     }
     for s in &scene.shapes {
         assert!(s.center.x.abs() + s.half.x <= HALF_X + 1e-5);
@@ -242,8 +243,8 @@ fn added_bars_lie_inside_the_stage() {
 #[test]
 fn delete_selected_removes_and_clears_selection() {
     let mut scene = Scene::default();
-    scene.add_bar();
-    scene.add_bar();
+    scene.add_bar(Waveform::Sine);
+    scene.add_bar(Waveform::Sine);
     scene.selected = Some(0);
     scene.delete_selected();
     assert_eq!(scene.shapes.len(), 1);
@@ -288,68 +289,65 @@ fn clamp_to_stage_pulls_shapes_back_inside() {
     assert!(big.half.x <= HALF_X && big.half.y <= HALF_Y && big.half.z <= HALF_Z);
 }
 
-// --- Rasterization (Phase B2) ---
+// --- Snapshot: scene → voice bank (Phase E) ---
 
 #[test]
-fn rasterize_empty_scene_yields_an_empty_grid() {
-    let mut grid = StageGrid::default();
-    grid.amp[1][1] = 1.0; // stale content must be cleared
-    Scene::default().rasterize(&mut grid);
-    assert!(!grid.has_content());
+fn empty_scene_yields_no_present_voices() {
+    let mut snap = StageSnapshot::default();
+    snap.voices[0].present = true; // stale, must be cleared
+    Scene::default().write_snapshot(&mut snap);
+    assert!(!snap.any_present());
 }
 
 #[test]
-fn rasterize_covers_the_bar_footprint() {
+fn a_shape_becomes_one_present_voice_at_its_pitch() {
+    use cymatik::gui::visuals::render3d::scene::pitch_bin;
     let mut scene = Scene::default();
     scene.shapes.push(Shape::new(
         Vec3::new(0.0, 0.0, 0.0),
         Vec3::new(0.4, 0.12, 0.12),
     ));
-    let mut grid = StageGrid::default();
-    scene.rasterize(&mut grid);
-
-    // The stage-center cell is covered…
-    let mid_col = config::STAGE_TIME_STEPS / 2;
-    let mid_bin = config::STAGE_PITCH_BINS / 2;
-    assert_eq!(grid.amp[mid_col][mid_bin], 1.0);
-    // …the center depth maps to the middle of the timbre range…
-    assert!((grid.timbre[mid_col][mid_bin] - 0.5).abs() < 1e-5);
-    // …and cells far outside the bar stay silent.
-    assert_eq!(grid.amp[0][mid_bin], 0.0);
-    assert_eq!(grid.amp[mid_col][0], 0.0);
+    let mut snap = StageSnapshot::default();
+    scene.write_snapshot(&mut snap);
+    assert!(snap.voices[0].present);
+    // Pitch comes from the shape's height.
+    let expected = bin_freq(pitch_bin(0.0));
+    assert!((snap.voices[0].params.freq_hz - expected).abs() < 1e-3);
+    assert!(!snap.voices[1].present);
 }
 
 #[test]
-fn rasterize_maps_depth_to_timbre_extremes() {
-    for (z, expected) in [(-HALF_Z + 0.2, 0.1), (HALF_Z - 0.2, 0.9)] {
-        let mut scene = Scene::default();
-        let mut shape = Shape::new(Vec3::new(0.0, 0.0, z), Vec3::new(0.3, 0.1, 0.2));
-        shape.clamp_to_stage();
-        scene.shapes.push(shape);
-        let mut grid = StageGrid::default();
-        scene.rasterize(&mut grid);
-        let mid_col = config::STAGE_TIME_STEPS / 2;
-        let mid_bin = config::STAGE_PITCH_BINS / 2;
-        assert!(
-            (grid.timbre[mid_col][mid_bin] - expected).abs() < 0.05,
-            "z {z} → timbre {}, expected ~{expected}",
-            grid.timbre[mid_col][mid_bin]
-        );
-    }
-}
-
-#[test]
-fn rasterize_handles_shapes_at_the_stage_edges() {
+fn shape_x_extent_becomes_the_voice_time_span() {
     let mut scene = Scene::default();
-    // A bar pressed into the far top-right-back corner.
-    let mut shape = Shape::new(Vec3::new(HALF_X, HALF_Y, HALF_Z), Vec3::new(0.3, 0.1, 0.1));
-    shape.clamp_to_stage();
-    scene.shapes.push(shape);
-    let mut grid = StageGrid::default();
-    scene.rasterize(&mut grid); // must not panic / index out of range
-    let last_col = config::STAGE_TIME_STEPS - 1;
-    let last_bin = config::STAGE_PITCH_BINS - 1;
-    assert_eq!(grid.amp[last_col][last_bin], 1.0);
+    // A bar on the left half of the stage.
+    scene.shapes.push(Shape::new(
+        Vec3::new(-HALF_X * 0.5, 0.0, 0.0),
+        Vec3::new(HALF_X * 0.25, 0.12, 0.12),
+    ));
+    let mut snap = StageSnapshot::default();
+    scene.write_snapshot(&mut snap);
+    let v = snap.voices[0];
+    assert!(v.start < v.end && v.start >= 0.0 && v.end <= 1.0);
+    // Left-of-center bar → span in the first half of the loop.
+    assert!(v.end < 0.6, "span end {} not in the first half", v.end);
+}
+
+#[test]
+fn a_higher_bar_lands_at_a_higher_pitch() {
+    let mut low = Scene::default();
+    low.shapes.push(Shape::new(
+        Vec3::new(0.0, -0.5, 0.0),
+        Vec3::new(0.3, 0.1, 0.1),
+    ));
+    let mut high = Scene::default();
+    high.shapes.push(Shape::new(
+        Vec3::new(0.0, 0.5, 0.0),
+        Vec3::new(0.3, 0.1, 0.1),
+    ));
+    let (mut a, mut b) = (StageSnapshot::default(), StageSnapshot::default());
+    low.write_snapshot(&mut a);
+    high.write_snapshot(&mut b);
+    assert!(b.voices[0].params.freq_hz > a.voices[0].params.freq_hz);
 }
 
 #[test]
@@ -370,41 +368,28 @@ fn selection_mesh_stays_inside_its_box_at_soft_alpha() {
     }
 }
 
-// --- Per-shape settings (Phase C2) ---
+// --- Per-shape settings (Phase C2 / E) ---
 
 #[test]
-fn muted_shape_is_skipped_in_rasterize() {
+fn muted_shape_leaves_its_slot_absent() {
     let mut scene = Scene::default();
     scene.shapes.push(Shape::new(
         Vec3::new(0.0, 0.0, 0.0),
         Vec3::new(0.4, 0.12, 0.12),
     ));
-    let mut grid = StageGrid::default();
-    scene.rasterize(&mut grid);
-    assert!(grid.has_content());
+    let mut snap = StageSnapshot::default();
+    scene.write_snapshot(&mut snap);
+    assert!(snap.voices[0].present);
     scene.shapes[0].muted = true;
-    scene.rasterize(&mut grid);
-    assert!(!grid.has_content(), "muted shape must produce no cells");
-}
-
-#[test]
-fn shape_level_scales_the_rasterized_amplitude() {
-    let mut scene = Scene::default();
-    let mut shape = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.12, 0.12));
-    shape.level = 0.5;
-    scene.shapes.push(shape);
-    let mut grid = StageGrid::default();
-    scene.rasterize(&mut grid);
-    let mid_col = config::STAGE_TIME_STEPS / 2;
-    let mid_bin = config::STAGE_PITCH_BINS / 2;
-    assert!((grid.amp[mid_col][mid_bin] - 0.5).abs() < 1e-6);
+    scene.write_snapshot(&mut snap);
+    assert!(!snap.voices[0].present, "muted shape must not sound");
 }
 
 #[test]
 fn clear_removes_everything() {
     let mut scene = Scene::default();
-    scene.add_bar();
-    scene.add_bar();
+    scene.add_bar(Waveform::Sine);
+    scene.add_bar(Waveform::Sine);
     scene.clear();
     assert!(scene.shapes.is_empty());
     assert_eq!(scene.selected, None);
@@ -413,17 +398,61 @@ fn clear_removes_everything() {
 #[test]
 fn duplicate_copies_the_selection_and_selects_the_copy() {
     let mut scene = Scene::default();
-    scene.add_bar();
-    scene.shapes[0].level = 0.3;
+    scene.add_bar(Waveform::Sine);
+    scene.shapes[0].voice.master = 0.3;
     scene.duplicate_selected();
     assert_eq!(scene.shapes.len(), 2);
     assert_eq!(scene.selected, Some(1));
-    // The copy carries the original's settings and lands inside the stage.
-    assert!((scene.shapes[1].level - 0.3).abs() < 1e-6);
+    // The copy carries the original's voice and lands inside the stage.
+    assert!((scene.shapes[1].voice.master - 0.3).abs() < 1e-6);
     let c = scene.shapes[1].center;
     assert!(c.x.abs() <= HALF_X && c.y.abs() <= HALF_Y);
     // Nothing selected → no-op.
     scene.selected = None;
     scene.duplicate_selected();
     assert_eq!(scene.shapes.len(), 2);
+}
+
+// --- Per-shape voice (Phase E) ---
+
+#[test]
+fn new_bar_captures_the_current_waveform() {
+    let mut scene = Scene::default();
+    scene.add_bar(Waveform::Square);
+    assert_eq!(scene.shapes[0].voice.waveform, Waveform::Square);
+}
+
+#[test]
+fn shape_waveform_flows_into_the_snapshot() {
+    let mut scene = Scene::default();
+    scene.add_bar(Waveform::Saw);
+    let mut snap = StageSnapshot::default();
+    scene.write_snapshot(&mut snap);
+    assert!(snap.voices[0].present);
+    assert_eq!(snap.voices[0].params.waveform, Waveform::Saw);
+}
+
+#[test]
+fn resizing_length_stretches_the_envelope_with_it() {
+    let mut shape = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.1));
+    shape.voice.adsr.attack = 0.1;
+    shape.voice.adsr.decay = 0.2;
+    shape.voice.adsr.release = 0.4;
+    // Double the length → attack/decay/release double too (geometry ⇄ sound).
+    shape.resize_length(0.8);
+    assert!((shape.half.x - 0.8).abs() < 1e-5);
+    assert!((shape.voice.adsr.attack - 0.2).abs() < 1e-5);
+    assert!((shape.voice.adsr.decay - 0.4).abs() < 1e-5);
+    assert!((shape.voice.adsr.release - 0.8).abs() < 1e-5);
+    // Halving goes back down.
+    shape.resize_length(0.4);
+    assert!((shape.voice.adsr.attack - 0.1).abs() < 1e-5);
+    // The sustain *level* is untouched by geometry.
+    assert_eq!(
+        shape.voice.adsr.sustain,
+        Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.1))
+            .voice
+            .adsr
+            .sustain
+    );
 }

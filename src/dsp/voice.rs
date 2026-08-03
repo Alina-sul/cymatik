@@ -19,7 +19,7 @@ use crate::dsp::pitch::cents_to_ratio;
 use crate::dsp::smooth::Smoother;
 
 /// A full snapshot of the voice's control parameters.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VoiceParams {
     pub waveform: Waveform,
     /// One drawn cycle (values in `[-1, 1]`), read when `waveform` is

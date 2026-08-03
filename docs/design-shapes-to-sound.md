@@ -153,10 +153,10 @@ stage, but the keyboard is still a separate instrument). The goal is to collapse
 them — **the right-hand panel becomes the surface for authoring and shaping the
 stage**, not a parallel voice. Concretely:
 
-- **Play a note → place its shape.** Pressing a key spawns a bar on the stage:
-  Y from the note's pitch, X at the live playhead ("record where the sweep is
-  now"), length growing while the key is held. Playing a melody *draws itself*
-  onto the stage. The keyboard becomes a live shape-input device.
+- **Play a note → place its shape.** *(Tried and dropped, 2026-08-03: a
+  separate "record" mode clashed with the Looper's rec and confused the model;
+  recording stays the Looper's job. Shapes are created with `+ bar` and shaped
+  by selecting them. Revisit only if it can be made unambiguous.)*
 - **Waveform selector → the shape's timbre.** A bar created while `saw` is
   chosen *is* a saw bar. This generalizes the current Z axis (a sine↔drawn-
   wavetable morph) into the full waveform palette. Open: does each shape store

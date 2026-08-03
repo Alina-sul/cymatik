@@ -9,7 +9,7 @@
 
 mod stream;
 
-use crate::dsp::stage::StageGrid;
+use crate::dsp::stage::StageSnapshot;
 use crate::looper::LooperState;
 use crate::params::Params;
 use crate::scope_buffer::SampleProducer;
@@ -17,13 +17,13 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use triple_buffer::{Input, Output};
 
 /// Opens the default output device and starts the synth stream. Consumes the
-/// receiving ends of the parameter and stage-grid `triple_buffer`s, the
+/// receiving ends of the parameter and stage-snapshot `triple_buffer`s, the
 /// producer end of the audio→GUI sample ring, and the producer ends of the
 /// looper-state and stage-playhead buffers. Returns the running stream (keep
 /// it alive; dropping it stops audio) and the device sample rate in Hz.
 pub fn start(
     params_rx: Output<Params>,
-    stage_grid_rx: Output<StageGrid>,
+    stage_snap_rx: Output<StageSnapshot>,
     scope_tx: SampleProducer,
     looper_state_tx: Input<LooperState>,
     stage_playhead_tx: Input<f32>,
@@ -44,7 +44,7 @@ pub fn start(
                 &device,
                 config.into(),
                 params_rx,
-                stage_grid_rx,
+                stage_snap_rx,
                 scope_tx,
                 looper_state_tx,
                 stage_playhead_tx,
