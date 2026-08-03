@@ -30,9 +30,9 @@ struct Uniforms {
     mvp: [[f32; 4]; 4],
 }
 
-/// Brightness passed to the color map for a selected / unselected bar.
-const SELECTED_BRIGHTNESS: f32 = 1.0;
-const SHAPE_BRIGHTNESS: f32 = 0.6;
+/// Brightness passed to the color map for every bar (full swatch lightness —
+/// selection is marked by an interior lattice, not by dimming the rest).
+const SHAPE_BRIGHTNESS: f32 = 1.0;
 
 /// An in-progress shape drag: which shape, the movement plane (`axis = value`),
 /// and the grab offset so the shape doesn't jump to the pointer.
@@ -113,20 +113,19 @@ pub fn viewport(
         .rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
 
     // Rebuild the full line list: frame + grid in the accent, every bar in its
-    // pitch's map color (selected = brightest), the playhead in the accent.
+    // pitch's map color at full brightness (the selected one gains an interior
+    // lattice), the playhead in the accent.
     let accent_rgb = linear_rgb(accent);
     let mut vertices = Vec::with_capacity(VERTEX_CAPACITY);
     mesh::push_stage_lines(&mut vertices, accent_rgb);
     for (i, s) in view.scene.shapes.iter().enumerate() {
-        let brightness = if view.scene.selected == Some(i) {
-            SELECTED_BRIGHTNESS
-        } else {
-            SHAPE_BRIGHTNESS
-        };
         let freq = bin_freq(scene::pitch_bin(s.center.y));
-        let rgb = colormap.color_for_freq(freq, brightness).to_u8();
+        let rgb = colormap.color_for_freq(freq, SHAPE_BRIGHTNESS).to_u8();
         let c = linear_rgb(Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
         mesh::push_box_lines(&mut vertices, s.center, s.half, [c[0], c[1], c[2], 1.0]);
+        if view.scene.selected == Some(i) {
+            mesh::push_selection_mesh(&mut vertices, s.center, s.half, c);
+        }
     }
     mesh::push_playhead_lines(&mut vertices, view.playhead, accent_rgb);
 
@@ -314,9 +313,11 @@ struct StageResources {
 }
 
 /// Vertex capacity of `vertex_buf`: the stage frame, every shape as a 12-edge
-/// wireframe box, and the playhead plane's outline.
-const VERTEX_CAPACITY: usize =
-    mesh::STAGE_VERTICES + scene::MAX_SHAPES * 24 + mesh::PLAYHEAD_VERTICES;
+/// wireframe box, one selection lattice, and the playhead plane's outline.
+const VERTEX_CAPACITY: usize = mesh::STAGE_VERTICES
+    + scene::MAX_SHAPES * 24
+    + mesh::SELECTION_MESH_VERTICES
+    + mesh::PLAYHEAD_VERTICES;
 
 impl StageResources {
     /// Builds the line pipeline, the stage + shape vertex buffers, and the

@@ -21,10 +21,18 @@ const EDGE_ALPHA: f32 = 1.0;
 const GRID_ALPHA: f32 = 0.25;
 /// Alpha of the sweeping playhead plane.
 const PLAYHEAD_ALPHA: f32 = 0.8;
+/// Alpha of the selection lattice inside the selected shape — softer than the
+/// contour so the outline stays crisp.
+const SELECTION_MESH_ALPHA: f32 = 0.45;
+/// Interior rings per axis in the selection lattice.
+const SELECTION_RINGS: usize = 3;
 /// Vertices `push_playhead_lines` appends (4 lines).
 pub const PLAYHEAD_VERTICES: usize = 8;
 /// Vertices `push_stage_lines` appends: 12 edges + the floor grid.
 pub const STAGE_VERTICES: usize = 24 + GRID_LINES * 4;
+/// Vertices `push_selection_mesh` appends: per axis, `SELECTION_RINGS`
+/// four-line rings.
+pub const SELECTION_MESH_VERTICES: usize = 3 * SELECTION_RINGS * 8;
 
 /// One line-list vertex: a position and a straight-alpha RGBA color.
 #[repr(C)]
@@ -60,6 +68,39 @@ pub fn push_box_lines(out: &mut Vec<Vertex>, center: Vec3, half: Vec3, color: [f
             ] {
                 out.push(Vertex { pos: a, color });
                 out.push(Vertex { pos: b, color });
+            }
+        }
+    }
+}
+
+/// Appends the selection lattice for the box `center ± half`: soft interior
+/// rings around each axis in the shape's `rgb`, marking the selected shape
+/// without dimming the others.
+pub fn push_selection_mesh(out: &mut Vec<Vertex>, center: Vec3, half: Vec3, rgb: [f32; 3]) {
+    let color = rgba(rgb, SELECTION_MESH_ALPHA);
+    let c = [center.x, center.y, center.z];
+    let h = [half.x, half.y, half.z];
+    // For each axis, rectangular rings at interior fractions along it.
+    for axis in 0..3 {
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        for ring in 1..=SELECTION_RINGS {
+            let f = ring as f32 / (SELECTION_RINGS + 1) as f32;
+            let a = c[axis] - h[axis] + f * 2.0 * h[axis];
+            // The ring's 4 corners in the (u, v) plane at `a`.
+            let corners: Vec<[f32; 3]> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                .iter()
+                .map(|&(su, sv): &(f32, f32)| {
+                    let mut p = [0.0; 3];
+                    p[axis] = a;
+                    p[u] = c[u] + su * h[u];
+                    p[v] = c[v] + sv * h[v];
+                    p
+                })
+                .collect();
+            for i in 0..4 {
+                for pos in [corners[i], corners[(i + 1) % 4]] {
+                    out.push(Vertex { pos, color });
+                }
             }
         }
     }

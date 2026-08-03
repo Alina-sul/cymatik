@@ -365,3 +365,21 @@ fn rasterize_handles_shapes_at_the_stage_edges() {
     let last_bin = config::STAGE_PITCH_BINS - 1;
     assert_eq!(grid.amp[last_col][last_bin], 1.0);
 }
+
+#[test]
+fn selection_mesh_stays_inside_its_box_at_soft_alpha() {
+    let center = Vec3::new(0.3, -0.2, 0.1);
+    let half = Vec3::new(0.4, 0.15, 0.2);
+    let mut v = Vec::new();
+    mesh::push_selection_mesh(&mut v, center, half, [0.2, 0.9, 0.5]);
+    assert_eq!(v.len(), mesh::SELECTION_MESH_VERTICES);
+    for vert in &v {
+        let [x, y, z] = vert.pos;
+        assert!((x - center.x).abs() <= half.x + 1e-5);
+        assert!((y - center.y).abs() <= half.y + 1e-5);
+        assert!((z - center.z).abs() <= half.z + 1e-5);
+        // Softer than the contour so the outline stays crisp.
+        assert!(vert.color[3] > 0.0 && vert.color[3] < 1.0);
+        assert_eq!(vert.color[..3], [0.2, 0.9, 0.5]);
+    }
+}

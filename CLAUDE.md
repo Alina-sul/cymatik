@@ -127,5 +127,7 @@ moving on.
   and played by `StageBank` — one oscillator per bin under a loop playhead, sine ↔ drawn-
   wavetable morph per Z, one-pole cell smoothing; playhead flows audio→GUI and sweeps the
   viewport; `params.stage` (level, loop 0.5–8 s). (PR #15)
-- **Phase B3 (integration polish) — in progress.** Bars tinted by their pitch's colormap
-  swatch (per-vertex color pipeline), 3D is the default view, `docs/how-the-stage-works.md`.
+- **Phase B3 (integration polish) — done.** Bars tinted by their pitch's colormap swatch at
+  full brightness (per-vertex color pipeline; selection shown as a soft interior lattice),
+  staggered-arpeggio add defaults, 3D is the default view, `docs/how-the-stage-works.md`.
+  (PR #16) **Phase B complete.**

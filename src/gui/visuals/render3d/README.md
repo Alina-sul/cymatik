@@ -20,12 +20,13 @@ in the same spirit as the hand-written DSP.
   stage), `Scene` (add/select/delete, `MAX_SHAPES` cap, nearest-hit picking),
   and `rasterize` — the shapes → `StageGrid` mapping (X → time columns, Y →
   semitone bins, Z → per-cell timbre) published to the audio thread each frame.
-- **`mesh.rs`** — line-list vertices: the stage's 12 wireframe edges + dim
-  floor grid (static), and `push_box_lines` reused for each shape (rebuilt per
-  frame). Each vertex carries a `shade` that scales the tint's alpha; the
-  selected shape is brightest.
-- **`shaders/stage.wgsl`** — transforms vertices by the view-projection uniform
-  and tints them with the theme accent.
+- **`mesh.rs`** — line-list vertices, all carrying full per-vertex RGBA and
+  rebuilt each frame: the stage frame + dim floor grid in the theme accent,
+  `push_box_lines` for every shape in its pitch's map color at full
+  brightness, and `push_selection_mesh` — a soft interior lattice marking the
+  selected shape (instead of dimming the others).
+- **`shaders/stage.wgsl`** — transforms vertices by the view-projection
+  uniform and passes their colors through.
 - **`mod.rs`** — the glue: `init` builds the GPU resources once (pipeline,
   vertex + uniform buffers) and parks them in egui-wgpu's `callback_resources`;
   `viewport` is the egui widget — the toolbar (add / resize / delete), input
