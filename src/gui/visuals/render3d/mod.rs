@@ -302,10 +302,10 @@ fn handle_input(
                     if drag.resize {
                         // ⌥-resize: the half-extents track the pointer's
                         // distance from the fixed drag-start center, plus the
-                        // grab offset so there's no jump — length on X, pitch
-                        // span on Y. Center stays put.
+                        // grab offset so there's no jump — length on X (which
+                        // stretches the envelope with it), pitch span on Y.
                         shape.center = drag.center;
-                        shape.half.x = ((p.x - drag.center.x).abs() + drag.offset.x).max(0.0);
+                        shape.resize_length(((p.x - drag.center.x).abs() + drag.offset.x).max(0.0));
                         shape.half.y = ((p.y - drag.center.y).abs() + drag.offset.y).max(0.0);
                     } else {
                         // Move in the plane only: the normal axis stays put.

@@ -12,21 +12,21 @@ mod mixer;
 mod modulation;
 mod oscillator;
 
-use super::knob::{group, knob};
+use super::knob::knob;
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
 use crate::dsp::voice::VoiceParams;
-use crate::gui::visuals::render3d::mesh;
-use crate::gui::visuals::render3d::scene::{HALF_RANGE, Shape};
+use crate::gui::visuals::render3d::scene::Shape;
 use crate::params::Params;
 use eframe::egui;
 
 /// Draws all sound controls, mutating `params` (and the drone `hold` flag).
 ///
-/// When `shape` is `Some`, a stage shape is selected: the panel leads with the
-/// shape's **size** (synced both ways with ⌥-drag resizing in the viewport)
-/// and the **whole** sound panel (oscillator, filter, envelope, effects, …)
-/// edits *that shape's* voice. The drone toggle stays live-voice-only.
+/// When `shape` is `Some`, a stage shape is selected and the **whole** panel
+/// (oscillator, filter, envelope, effects, …) edits *that shape's* voice.
+/// There is no separate geometry UI: the controls and the form are coupled —
+/// stretching the envelope re-lengths the shape on stage (and ⌥-drag resizing
+/// the shape scales its envelope back). The drone toggle stays live-voice-only.
 pub(super) fn ui(
     ui: &mut egui::Ui,
     params: &mut Params,
@@ -40,31 +40,45 @@ pub(super) fn ui(
         if editing_shape {
             ui.weak("▸ editing the selected shape. Click empty space for the live voice.");
         }
-        if let Some(shape) = shape.as_deref_mut() {
-            shape_size(ui, shape);
-        }
 
-        // The voice the panel edits: the selected shape's, or the live voice.
-        let v = match shape {
-            Some(shape) => &mut shape.voice,
-            None => &mut params.voice,
-        };
+        // Envelope total before edits, for the envelope → length coupling.
+        let pre_env = shape.as_deref().map(|s| adsr_total(&s.voice.adsr));
 
-        // Reset every parameter of the edited voice to its default.
-        if ui
-            .button("↺ Reset controls")
-            .on_hover_text("Reset the edited voice to its defaults.")
-            .clicked()
         {
-            *v = VoiceParams::default();
+            // The voice the panel edits: the selected shape's, or the live voice.
+            let v = match shape.as_deref_mut() {
+                Some(shape) => &mut shape.voice,
+                None => &mut params.voice,
+            };
+
+            // Reset every parameter of the edited voice to its default.
+            if ui
+                .button("↺ Reset controls")
+                .on_hover_text("Reset the edited voice to its defaults.")
+                .clicked()
+            {
+                *v = VoiceParams::default();
+            }
+
+            oscillator::show(ui, v, editing_shape);
+            filter::show(ui, v);
+            envelope::show(ui, v);
+            effects::show(ui, v);
+            modulation::show(ui, v);
+            mixer::show(ui, v);
         }
 
-        oscillator::show(ui, v, editing_shape);
-        filter::show(ui, v);
-        envelope::show(ui, v);
-        effects::show(ui, v);
-        modulation::show(ui, v);
-        mixer::show(ui, v);
+        // Envelope ⇄ geometry: if the envelope times changed, re-length the
+        // shape proportionally — a slower note is a longer form.
+        if let Some(shape) = shape
+            && let Some(pre) = pre_env
+        {
+            let post = adsr_total(&shape.voice.adsr);
+            if pre > 1e-4 && (post - pre).abs() > 1e-6 {
+                shape.half.x *= post / pre;
+                shape.clamp_to_stage();
+            }
+        }
 
         // The drone toggle plays the live voice; hide it while editing a shape.
         if !editing_shape {
@@ -83,40 +97,9 @@ pub(super) fn ui(
     });
 }
 
-/// The selected shape's size, as full extents. Bound to the same `shape.half`
-/// the viewport's ⌥-drag resize edits, so slider and mouse stay in sync.
-fn shape_size(ui: &mut egui::Ui, shape: &mut Shape) {
-    group(ui, "Shape · size", |ui| {
-        for (label, half, max, hint) in [
-            (
-                "Length",
-                &mut shape.half.x,
-                mesh::HALF_X,
-                "How long the note plays — its span across the loop.",
-            ),
-            (
-                "Height",
-                &mut shape.half.y,
-                mesh::HALF_Y,
-                "Pitch span — taller covers more semitones at once.",
-            ),
-            (
-                "Depth",
-                &mut shape.half.z,
-                mesh::HALF_Z,
-                "Depth on the stage.",
-            ),
-        ] {
-            let mut size = *half * 2.0;
-            ui.push_id(label, |ui| {
-                knob(label, &mut size, HALF_RANGE.0 * 2.0..=max * 2.0)
-                    .hint(hint)
-                    .show(ui);
-            });
-            *half = size * 0.5;
-        }
-        shape.clamp_to_stage();
-    });
+/// The summed time-domain extent of an envelope (attack + decay + release).
+fn adsr_total(a: &AdsrParams) -> f32 {
+    a.attack + a.decay + a.release
 }
 
 /// Draws the four A/D/S/R sliders for an envelope, resetting to `defaults`.

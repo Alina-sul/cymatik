@@ -47,6 +47,23 @@ impl Shape {
         }
     }
 
+    /// Resizes the length half-extent, scaling the voice's envelope times with
+    /// it — the geometry ⇄ sound coupling: a note twice as long attacks,
+    /// decays, and releases twice as slowly. (The panel's envelope sliders
+    /// perform the inverse: editing them re-lengths the shape.)
+    pub fn resize_length(&mut self, new_half_x: f32) {
+        let old = self.half.x;
+        self.half.x = new_half_x;
+        self.clamp_to_stage();
+        if old > 1e-5 {
+            let f = self.half.x / old;
+            let a = &mut self.voice.adsr;
+            a.attack = (a.attack * f).clamp(0.0, config::ATTACK_MAX_S);
+            a.decay = (a.decay * f).clamp(0.0, config::DECAY_MAX_S);
+            a.release = (a.release * f).clamp(0.0, config::RELEASE_MAX_S);
+        }
+    }
+
     /// Clamps the shape so it lies fully inside the stage box.
     pub fn clamp_to_stage(&mut self) {
         self.half.x = self.half.x.clamp(HALF_RANGE.0, HALF_X);

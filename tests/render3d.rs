@@ -431,3 +431,28 @@ fn shape_waveform_flows_into_the_snapshot() {
     assert!(snap.voices[0].present);
     assert_eq!(snap.voices[0].params.waveform, Waveform::Saw);
 }
+
+#[test]
+fn resizing_length_stretches_the_envelope_with_it() {
+    let mut shape = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.1));
+    shape.voice.adsr.attack = 0.1;
+    shape.voice.adsr.decay = 0.2;
+    shape.voice.adsr.release = 0.4;
+    // Double the length → attack/decay/release double too (geometry ⇄ sound).
+    shape.resize_length(0.8);
+    assert!((shape.half.x - 0.8).abs() < 1e-5);
+    assert!((shape.voice.adsr.attack - 0.2).abs() < 1e-5);
+    assert!((shape.voice.adsr.decay - 0.4).abs() < 1e-5);
+    assert!((shape.voice.adsr.release - 0.8).abs() < 1e-5);
+    // Halving goes back down.
+    shape.resize_length(0.4);
+    assert!((shape.voice.adsr.attack - 0.1).abs() < 1e-5);
+    // The sustain *level* is untouched by geometry.
+    assert_eq!(
+        shape.voice.adsr.sustain,
+        Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.1))
+            .voice
+            .adsr
+            .sustain
+    );
+}
