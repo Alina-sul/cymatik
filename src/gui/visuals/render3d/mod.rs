@@ -152,6 +152,7 @@ pub fn viewport(
             s.center,
             s.half,
             &profile,
+            s.partials(),
             [c[0], c[1], c[2], alpha],
         );
         if view.scene.selected == Some(i) {
@@ -245,7 +246,9 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, sketch:
             ui.weak("size + sound: right panel · ⌥drag = resize");
         });
     } else {
-        ui.weak("drag = move (⇧ floor) · ⌥drag = resize · drag space = orbit");
+        ui.weak(
+            "drag = move (⇧ floor) · ⌥drag = resize len+pitch (⇧⌥ = len+depth) · space = orbit",
+        );
     }
     if duplicate {
         scene.duplicate_selected();
@@ -288,20 +291,22 @@ fn handle_input(
         view.drag = view.scene.pick(&ray).and_then(|index| {
             view.scene.selected = Some(index);
             let s = view.scene.shapes[index];
-            // ⌥ resizes; ⇧ moves on the floor plane (time × depth); plain drag
-            // moves on the "wall" plane (time × pitch). Resize acts on the wall
-            // so it changes length (duration) and height (pitch span).
-            let axis = if shift && !alt { 1 } else { 2 };
+            // ⇧ = the floor plane (time × depth); plain = the "wall" (time ×
+            // pitch). ⌥ makes the drag resize instead of move. So: ⌥ resizes
+            // length + pitch-span; ⇧⌥ resizes length + depth (partials).
+            let axis = if shift { 1 } else { 2 };
             let value = if axis == 1 { s.center.y } else { s.center.z };
             ray.hit_axis_plane(axis, value).map(|grab| {
                 // Keep the drag relative to where the shape was grabbed so it
-                // doesn't jump: for resize, offset = half − |grab − center|.
+                // doesn't jump: for resize, offset = half − |grab − center| on
+                // the plane's second axis (depth on the floor, pitch on wall).
                 let offset = if alt {
-                    Vec3::new(
-                        s.half.x - (grab.x - s.center.x).abs(),
-                        s.half.y - (grab.y - s.center.y).abs(),
-                        0.0,
-                    )
+                    let ox = s.half.x - (grab.x - s.center.x).abs();
+                    if axis == 1 {
+                        Vec3::new(ox, 0.0, s.half.z - (grab.z - s.center.z).abs())
+                    } else {
+                        Vec3::new(ox, s.half.y - (grab.y - s.center.y).abs(), 0.0)
+                    }
                 } else {
                     s.center - grab
                 };
@@ -325,13 +330,20 @@ fn handle_input(
                     && let Some(shape) = view.scene.shapes.get_mut(drag.index)
                 {
                     if drag.resize {
-                        // ⌥-resize: the half-extents track the pointer's
-                        // distance from the fixed drag-start center, plus the
-                        // grab offset so there's no jump — length on X (which
-                        // stretches the envelope with it), pitch span on Y.
+                        // ⌥-resize: half-extents track the pointer's distance
+                        // from the fixed center, plus the grab offset (no jump).
+                        // X always sets the length (which stretches the
+                        // envelope); the plane's second axis sets pitch-span
+                        // (wall) or depth → partials (floor).
                         shape.center = drag.center;
                         shape.resize_length(((p.x - drag.center.x).abs() + drag.offset.x).max(0.0));
-                        shape.half.y = ((p.y - drag.center.y).abs() + drag.offset.y).max(0.0);
+                        if drag.axis == 1 {
+                            shape.half.z = ((p.z - drag.center.z).abs() + drag.offset.z).max(0.0);
+                            shape.clamp_to_stage();
+                            shape.refresh_wave(); // depth → number of partials
+                        } else {
+                            shape.half.y = ((p.y - drag.center.y).abs() + drag.offset.y).max(0.0);
+                        }
                     } else {
                         // Move in the plane only: the normal axis stays put.
                         let target = p + drag.offset;

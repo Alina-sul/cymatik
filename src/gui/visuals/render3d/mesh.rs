@@ -5,6 +5,7 @@
 //! a few hundred vertices, far cheaper than a GPU round-trip would save.
 
 use super::camera::Vec3;
+use crate::dsp::form::MAX_FORM_PARTIALS;
 use bytemuck::{Pod, Zeroable};
 
 /// Half-extent of the stage along X (time) — the long axis.
@@ -28,12 +29,9 @@ const SELECTION_MESH_ALPHA: f32 = 0.45;
 const SELECTION_RINGS: usize = 3;
 /// Points sampled along a shape's waveform trace.
 const WAVE_SAMPLES: usize = 64;
-/// Depth slices the waveform is swept across — several wave-lines make the flat
-/// wave read as a 3D form.
-const WAVE_SLICES: usize = 5;
-/// Vertices `push_wave_lines` appends: `WAVE_SLICES` polylines of `WAVE_SAMPLES`
-/// points, plus one closing rib line per sample across the slices.
-pub const WAVE_VERTICES: usize = WAVE_SLICES * (WAVE_SAMPLES - 1) * 2 + WAVE_SAMPLES * 2;
+/// Max vertices `push_wave_lines` appends: `MAX_FORM_PARTIALS` depth slices of
+/// `WAVE_SAMPLES` points, plus one closing rib line per sample.
+pub const WAVE_VERTICES: usize = MAX_FORM_PARTIALS * (WAVE_SAMPLES - 1) * 2 + WAVE_SAMPLES * 2;
 /// Vertices `push_playhead_lines` appends (4 lines).
 pub const PLAYHEAD_VERTICES: usize = 8;
 /// Vertices `push_stage_lines` appends: 12 edges + the floor grid.
@@ -141,27 +139,28 @@ pub fn push_stage_lines(out: &mut Vec<Vertex>, accent: [f32; 3]) {
 }
 
 /// Appends the shape's waveform as a **3D surface** in `color`: the wave
-/// (`table`, one cycle in `[-1, 1]`) is drawn as `WAVE_SLICES` polylines swept
-/// across the box's depth, tied together with rib lines — so the shape's form
-/// *is* its sound. X spans the length, Y the amplitude (to the box height), Z
-/// the depth. A smooth wave reads as a rounded ridge, a rough one as a spiky
-/// crest.
+/// (`table`, one cycle in `[-1, 1]`) is drawn as `slices` polylines swept
+/// across the box's depth (one line per partial — the shape's depth sets how
+/// many), tied together with rib lines. X spans the length, Y the amplitude (to
+/// the box height), Z the depth. More lines = a richer, deeper form.
 pub fn push_wave_lines(
     out: &mut Vec<Vertex>,
     center: Vec3,
     half: Vec3,
     table: &[f32],
+    slices: usize,
     color: [f32; 4],
 ) {
     if table.len() < 2 {
         return;
     }
+    let slices = slices.clamp(1, MAX_FORM_PARTIALS);
     // Position of wave sample `i` at depth slice `s`.
     let point = |i: usize, s: usize| -> [f32; 3] {
         let f = i as f32 / (WAVE_SAMPLES - 1) as f32;
         let idx = ((f * table.len() as f32) as usize).min(table.len() - 1);
-        let zf = if WAVE_SLICES > 1 {
-            s as f32 / (WAVE_SLICES - 1) as f32
+        let zf = if slices > 1 {
+            s as f32 / (slices - 1) as f32
         } else {
             0.5
         };
@@ -172,7 +171,7 @@ pub fn push_wave_lines(
         ]
     };
     // Each depth slice: a polyline of the wave.
-    for s in 0..WAVE_SLICES {
+    for s in 0..slices {
         for i in 0..WAVE_SAMPLES - 1 {
             out.push(Vertex {
                 pos: point(i, s),
@@ -191,7 +190,7 @@ pub fn push_wave_lines(
             color,
         });
         out.push(Vertex {
-            pos: point(i, WAVE_SLICES - 1),
+            pos: point(i, slices - 1),
             color,
         });
     }

@@ -5,7 +5,7 @@
 use super::camera::{Ray, Vec3};
 use super::mesh::{HALF_X, HALF_Y, HALF_Z};
 use crate::dsp::config;
-use crate::dsp::form::wavetable_from_roughness;
+use crate::dsp::form::{partials_for_depth, wavetable_from_form};
 use crate::dsp::osc::Waveform;
 use crate::dsp::stage::{ShapeVoice, StageSnapshot, bin_freq};
 use crate::dsp::voice::VoiceParams;
@@ -47,29 +47,39 @@ pub struct Shape {
 
 impl Shape {
     /// A shape at `center` with half-extents `half`, a default (smooth) voice,
-    /// unmuted. Its waveform comes from its `roughness` (0 → sine).
+    /// unmuted. Its waveform comes from its `roughness` (spectral tilt) and its
+    /// depth (how many partials — "wave-lines" — it stacks).
     pub fn new(center: Vec3, half: Vec3) -> Self {
-        // The form's outline is the wave: start smooth (a pure sine).
-        let voice = VoiceParams {
-            waveform: Waveform::Wavetable,
-            wavetable: wavetable_from_roughness(0.0),
-            ..VoiceParams::default()
-        };
-        Self {
+        let mut shape = Self {
             center,
             half,
             muted: false,
             roughness: 0.0,
-            voice,
-        }
+            voice: VoiceParams {
+                waveform: Waveform::Wavetable,
+                ..VoiceParams::default()
+            },
+        };
+        shape.refresh_wave();
+        shape
     }
 
-    /// Sets the roughness and regenerates the waveform (its silhouette). Call
-    /// whenever roughness changes — from the panel slider or a ⇧-drag in depth.
+    /// Number of partials this shape's depth stacks (its "wave-lines").
+    pub fn partials(&self) -> usize {
+        partials_for_depth(self.half.z / HALF_Z)
+    }
+
+    /// Regenerates the waveform from the current roughness + depth. Call after
+    /// either changes (the panel roughness slider, or resizing the depth).
+    pub fn refresh_wave(&mut self) {
+        self.voice.wavetable = wavetable_from_form(self.roughness, self.partials());
+        self.voice.waveform = Waveform::Wavetable;
+    }
+
+    /// Sets the roughness (spectral tilt) and regenerates the waveform.
     pub fn set_roughness(&mut self, roughness: f32) {
         self.roughness = roughness.clamp(0.0, 1.0);
-        self.voice.wavetable = wavetable_from_roughness(self.roughness);
-        self.voice.waveform = Waveform::Wavetable;
+        self.refresh_wave();
     }
 
     /// Resizes the length half-extent, scaling the voice's envelope times with

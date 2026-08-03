@@ -17,6 +17,43 @@ use crate::dsp::voice::VoiceParams;
 /// Harmonics summed to build the wave; enough for an audibly bright top.
 const HARMONICS: usize = 16;
 
+/// The most partials a shape's depth can stack (one "wave-line" per partial).
+pub const MAX_FORM_PARTIALS: usize = 8;
+
+/// The number of partials a shape's depth (`half.z / HALF_Z`, 0…1) stacks:
+/// shallow = 1 (a pure tone, one line), full depth = [`MAX_FORM_PARTIALS`].
+pub fn partials_for_depth(depth_frac: f32) -> usize {
+    1 + (depth_frac.clamp(0.0, 1.0) * (MAX_FORM_PARTIALS - 1) as f32).round() as usize
+}
+
+/// Builds one cycle from a `roughness` (0…1, the spectral tilt of the upper
+/// partials) summed over `partials` harmonics (the depth-driven count). One
+/// partial is a pure sine regardless of roughness; more partials add richness.
+pub fn wavetable_from_form(roughness: f32, partials: usize) -> [f32; config::WAVETABLE_LEN] {
+    let r = roughness.clamp(0.0, 1.0);
+    let k_max = partials.clamp(1, HARMONICS);
+    let mut table = [0.0f32; config::WAVETABLE_LEN];
+    let mut peak = 1e-6f32;
+    for (i, sample) in table.iter_mut().enumerate() {
+        let phase = i as f32 / config::WAVETABLE_LEN as f32;
+        let mut v = 0.0;
+        for k in 1..=k_max {
+            let amp = if k == 1 {
+                1.0
+            } else {
+                r.powi(k as i32 - 1) / k as f32
+            };
+            v += amp * (std::f32::consts::TAU * k as f32 * phase).sin();
+        }
+        *sample = v;
+        peak = peak.max(v.abs());
+    }
+    for sample in table.iter_mut() {
+        *sample /= peak;
+    }
+    table
+}
+
 /// Carrier cycles drawn across a shape's length, under its envelope hull.
 const FORM_CYCLES: f32 = 4.0;
 
@@ -103,32 +140,10 @@ pub fn render_tone_cycle(
     table
 }
 
-/// Builds one cycle of the wave for a given `roughness` (0…1), normalized to
-/// `[-1, 1]`. At 0 it's a pure sine; as roughness rises the upper harmonics
-/// fill in (`1/k` at full roughness → a band-limited saw).
+/// Builds one cycle for a `roughness` (0…1) with the full harmonic set — a
+/// shape at full depth. At 0 it's a pure sine; as roughness rises the upper
+/// harmonics fill in toward a band-limited saw. Thin-shape / depth-limited
+/// forms use [`wavetable_from_form`] with fewer partials.
 pub fn wavetable_from_roughness(roughness: f32) -> [f32; config::WAVETABLE_LEN] {
-    let r = roughness.clamp(0.0, 1.0);
-    let mut table = [0.0f32; config::WAVETABLE_LEN];
-    let mut peak = 0.0f32;
-    for (i, sample) in table.iter_mut().enumerate() {
-        let phase = i as f32 / config::WAVETABLE_LEN as f32;
-        let mut v = 0.0;
-        for k in 1..=HARMONICS {
-            // Fundamental always present; higher harmonics grow with roughness.
-            let amp = if k == 1 {
-                1.0
-            } else {
-                r.powi(k as i32 - 1) / k as f32
-            };
-            v += amp * (std::f32::consts::TAU * k as f32 * phase).sin();
-        }
-        *sample = v;
-        peak = peak.max(v.abs());
-    }
-    if peak > 1e-6 {
-        for sample in table.iter_mut() {
-            *sample /= peak;
-        }
-    }
-    table
+    wavetable_from_form(roughness, HARMONICS)
 }

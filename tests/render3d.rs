@@ -503,3 +503,27 @@ fn add_note_shape_maps_playhead_to_x_and_selects() {
         config::STAGE_PITCH_BINS - 1
     );
 }
+
+#[test]
+fn depth_sets_the_partial_count_and_reshapes_the_wave() {
+    use cymatik::dsp::form::MAX_FORM_PARTIALS;
+    // A shallow shape is a single partial (pure); a deep one stacks several.
+    let mut thin = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.02));
+    thin.set_roughness(1.0);
+    let mut deep = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, HALF_Z));
+    deep.set_roughness(1.0);
+    assert_eq!(thin.partials(), 1);
+    assert_eq!(deep.partials(), MAX_FORM_PARTIALS);
+    // More partials → a different (richer) wave, even at the same roughness.
+    let diff = thin
+        .voice
+        .wavetable
+        .iter()
+        .zip(&deep.voice.wavetable)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        diff > 0.1,
+        "depth did not change the wave (max diff {diff})"
+    );
+}
