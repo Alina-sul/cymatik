@@ -17,8 +17,13 @@ pub const MAX_SHAPES: usize = 16;
 /// A new bar's half-extents: long along X (time) — a sustained tone.
 pub const DEFAULT_HALF: Vec3 = Vec3::new(0.4, 0.12, 0.12);
 
-/// Half-extent limits when resizing, per axis (min keeps shapes pickable).
-pub const HALF_RANGE: (f32, f32) = (0.05, 1.0);
+/// A sketched (played) note's half-extents: a short event in time, one semitone
+/// tall (so its center reaches every pitch bin exactly), modest depth.
+const NOTE_HALF: Vec3 = Vec3::new(0.12, 0.02, 0.12);
+
+/// Half-extent limits when resizing, per axis. The min is ~one pitch bin so a
+/// sketched note can sit centered on the lowest/highest semitone.
+pub const HALF_RANGE: (f32, f32) = (0.02, 1.0);
 
 /// One placed shape — a full synth voice in space (Phase E).
 ///
@@ -129,6 +134,22 @@ impl Scene {
             Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
             DEFAULT_HALF,
         );
+        shape.clamp_to_stage();
+        self.push_selected(shape);
+    }
+
+    /// Places a shape for a played MIDI note (sketch mode): pitch → height, the
+    /// loop `playhead` (`[0, 1)`) → its X position, a short note length. Selects
+    /// it. No-op at the `MAX_SHAPES` cap; out-of-range notes clamp to the edges.
+    pub fn add_note_shape(&mut self, midi: u8, playhead: f32) {
+        if self.shapes.len() >= MAX_SHAPES {
+            return;
+        }
+        let bin = (midi.saturating_sub(config::STAGE_MIN_MIDI) as usize)
+            .min(config::STAGE_PITCH_BINS - 1);
+        let y = -HALF_Y + (bin as f32 + 0.5) * 2.0 * HALF_Y / config::STAGE_PITCH_BINS as f32;
+        let x = -HALF_X + playhead.clamp(0.0, 1.0) * 2.0 * HALF_X;
+        let mut shape = Shape::new(Vec3::new(x, y, 0.0), NOTE_HALF);
         shape.clamp_to_stage();
         self.push_selected(shape);
     }

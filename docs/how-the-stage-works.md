@@ -80,6 +80,12 @@ sound panel — **Oscillator, Filter, Envelope, Effects, …** — switches to e
 full synth voice. Deselect (click empty space) and the panel goes back to the
 live keyboard voice. Same controls you use for the synth, now shaping the block.
 
+**Sketch a melody by playing.** Toggle **`✎ sketch`** in the stage toolbar, then
+play the keyboard (computer keys or the on-screen piano): each note you play
+drops a shape at that pitch, where the playhead is. Play a phrase and it writes
+itself onto the stage as a row of sounding shapes. Toggle it off and the
+keyboard just plays the live voice.
+
 With the mouse:
 - **Click** a shape to select it (it glows brightest).
 - **Drag** a shape to move it in the *time × pitch* wall — the everyday

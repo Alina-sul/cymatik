@@ -139,6 +139,9 @@ pub const STAGE_PITCH_BINS: usize = 48;
 /// stage spans four octaves, C2–B5.
 pub const STAGE_MIN_FREQ_HZ: f32 = 65.406;
 
+/// MIDI note of the lowest pitch bin (C2), for placing played notes as shapes.
+pub const STAGE_MIN_MIDI: u8 = 36;
+
 /// Default stage output level (0–1) and its UI range (shared `LEVEL_*`).
 pub const DEFAULT_STAGE_LEVEL: f32 = 0.6;
 

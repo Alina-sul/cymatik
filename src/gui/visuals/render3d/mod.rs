@@ -61,6 +61,8 @@ pub struct StageView {
     pub scene: Scene,
     /// The audio thread's loop position in `[0, 1)`, drawn as the sweep plane.
     pub playhead: f32,
+    /// Sketch mode: while on, playing a note drops a shape at that pitch.
+    pub sketch: bool,
     /// The shape drag in progress, if any (`None` while orbiting).
     drag: Option<DragMove>,
     available: bool,
@@ -108,7 +110,7 @@ pub fn viewport(
         return;
     }
 
-    toolbar(ui, &mut view.scene, ctl);
+    toolbar(ui, &mut view.scene, ctl, &mut view.sketch);
 
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), ui.available_height()),
@@ -174,7 +176,7 @@ fn linear_rgb(c: Color32) -> [f32; 3] {
 /// The rows above the canvas: a global row (add / clear / loop / level) and,
 /// when a shape is selected, a per-shape row (size / volume / mute / duplicate
 /// / delete).
-fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
+fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, sketch: &mut bool) {
     use crate::dsp::config;
 
     ui.horizontal(|ui| {
@@ -192,6 +194,14 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
             .clicked()
         {
             scene.clear();
+        }
+        // Sketch: play the keyboard to drop shapes at their pitch.
+        if ui
+            .selectable_label(*sketch, "✎ sketch")
+            .on_hover_text("play notes to place them as shapes on the stage")
+            .clicked()
+        {
+            *sketch = !*sketch;
         }
 
         ui.separator();

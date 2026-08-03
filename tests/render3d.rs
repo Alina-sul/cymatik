@@ -472,3 +472,34 @@ fn resizing_length_stretches_the_envelope_with_it() {
             .sustain
     );
 }
+
+// --- Sketch: play a note → a shape (Phase E) ---
+
+#[test]
+fn add_note_shape_places_at_the_notes_pitch() {
+    use cymatik::dsp::config::STAGE_MIN_MIDI;
+    use cymatik::gui::visuals::render3d::scene::pitch_bin;
+    for semis in [0u8, 7, 12, 24, 47] {
+        let mut scene = Scene::default();
+        scene.add_note_shape(STAGE_MIN_MIDI + semis, 0.5);
+        assert_eq!(scene.shapes.len(), 1);
+        assert_eq!(pitch_bin(scene.shapes[0].center.y), semis as usize);
+    }
+}
+
+#[test]
+fn add_note_shape_maps_playhead_to_x_and_selects() {
+    let mut scene = Scene::default();
+    scene.add_note_shape(60, 0.0);
+    let left = scene.shapes[0].center.x;
+    scene.add_note_shape(60, 1.0);
+    assert!(scene.shapes[1].center.x > left);
+    assert_eq!(scene.selected, Some(1));
+    // Out-of-range notes clamp to the stage's edge bins.
+    let mut edge = Scene::default();
+    edge.add_note_shape(200, 0.5);
+    assert_eq!(
+        cymatik::gui::visuals::render3d::scene::pitch_bin(edge.shapes[0].center.y),
+        config::STAGE_PITCH_BINS - 1
+    );
+}

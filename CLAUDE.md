@@ -154,4 +154,7 @@ moving on.
   of its waveform (sine → bright saw); `Shape::set_roughness` regenerates `voice.wavetable`.
   A "Form" group (Roughness slider) replaces the waveform picker for shapes; the shape's
   wave is traced on its box in the viewport (`mesh::push_wave_lines`) so its look = its tone.
-  Branch `phase/E-form-roughness`. Next: shape-type palette (orb/crystal/…) · sketch mode.
+  **Sketch mode:** a `✎ sketch` toggle in the stage toolbar (`StageView.sketch`); while on,
+  keyboard/piano note-ons place a shape at that pitch via `Scene::add_note_shape`
+  (`process_key_events` returns note-ons again). Branch `phase/E-form-roughness`. Next:
+  shape-type palette (orb/crystal/…).
