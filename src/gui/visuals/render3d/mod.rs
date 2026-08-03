@@ -37,13 +37,15 @@ const SHAPE_BRIGHTNESS: f32 = 1.0;
 /// Contour alpha for a muted shape — faint, so it reads as present but silent.
 const MUTED_ALPHA: f32 = 0.3;
 
-/// An in-progress shape drag: which shape, the movement plane (`axis = value`),
-/// and the grab offset so the shape doesn't jump to the pointer.
+/// An in-progress shape drag: which shape, the plane it acts in (`axis =
+/// value`), the grab offset (so the shape doesn't jump to the pointer), and
+/// whether it's a resize (⌥) rather than a move.
 struct DragMove {
     index: usize,
     axis: usize,
     value: f32,
     offset: Vec3,
+    resize: bool,
 }
 
 /// GUI-side viewport state: the orbit camera, the placed shapes, and whether
@@ -228,7 +230,7 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, wavefor
             delete = ui.button("delete").clicked();
         });
     } else {
-        ui.weak("drag a shape to move it (⇧ = floor plane) · drag space to orbit");
+        ui.weak("drag = move (⇧ floor) · ⌥drag = resize · drag space = orbit");
     }
     if duplicate {
         scene.duplicate_selected();
@@ -267,22 +269,21 @@ fn handle_input(
         && let Some(pos) = response.interact_pointer_pos()
     {
         let ray = ray_at(pos);
+        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
         view.drag = view.scene.pick(&ray).and_then(|index| {
             view.scene.selected = Some(index);
             let s = view.scene.shapes[index];
-            // ⇧ moves on the floor plane (time × timbre); default is the
-            // "wall" plane (time × pitch) — the primary musical moves.
-            let axis = if ui.input(|i| i.modifiers.shift) {
-                1
-            } else {
-                2
-            };
+            // ⌥ resizes; ⇧ moves on the floor plane (time × depth); plain drag
+            // moves on the "wall" plane (time × pitch). Resize acts on the wall
+            // so it changes length (duration) and height (pitch span).
+            let axis = if shift && !alt { 1 } else { 2 };
             let value = if axis == 1 { s.center.y } else { s.center.z };
             ray.hit_axis_plane(axis, value).map(|grab| DragMove {
                 index,
                 axis,
                 value,
                 offset: s.center - grab,
+                resize: alt,
             })
         });
     }
@@ -294,14 +295,22 @@ fn handle_input(
                     && let Some(p) = ray_at(pos).hit_axis_plane(drag.axis, drag.value)
                     && let Some(shape) = view.scene.shapes.get_mut(drag.index)
                 {
-                    // Move in the plane only: the normal axis stays put.
-                    let target = p + drag.offset;
-                    if drag.axis == 1 {
-                        shape.center.x = target.x;
-                        shape.center.z = target.z;
+                    if drag.resize {
+                        // ⌥-resize: the grabbed corner follows the pointer, so
+                        // the half-extents track its distance from the (fixed)
+                        // center — length on X, pitch-span on Y.
+                        shape.half.x = (p.x - shape.center.x).abs();
+                        shape.half.y = (p.y - shape.center.y).abs();
                     } else {
-                        shape.center.x = target.x;
-                        shape.center.y = target.y;
+                        // Move in the plane only: the normal axis stays put.
+                        let target = p + drag.offset;
+                        if drag.axis == 1 {
+                            shape.center.x = target.x;
+                            shape.center.z = target.z;
+                        } else {
+                            shape.center.x = target.x;
+                            shape.center.y = target.y;
+                        }
                     }
                     shape.clamp_to_stage();
                 }
