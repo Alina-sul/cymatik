@@ -31,6 +31,9 @@ like "brightness," "harmonics," or "cutoff" actually mean.
 - **[how-the-stage-works.md](how-the-stage-works.md)** — the 3D stage: the box
   where placed shapes *are* the music (height = pitch, length = time, depth =
   tone), swept by a looping playhead.
+- **[visual-sound-mapping.md](visual-sound-mapping.md)** — the precise reference
+  for *every* visual↔sound mapping on the stage, with code pointers. Start here
+  to change what a visual means or how it sounds.
 - **[glossary.md](glossary.md)** — quick one-line definitions of the recurring
   terms (Hz, dB, cents, amplitude, harmonic, FFT, …).
 
