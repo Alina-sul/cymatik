@@ -27,11 +27,14 @@ const PLAYHEAD_ALPHA: f32 = 0.8;
 const SELECTION_MESH_ALPHA: f32 = 0.45;
 /// Interior rings per axis in the selection lattice.
 const SELECTION_RINGS: usize = 3;
-/// Points sampled along a shape's waveform trace.
-const WAVE_SAMPLES: usize = 64;
-/// Max vertices `push_wave_lines` appends: `MAX_FORM_PARTIALS` depth slices of
-/// `WAVE_SAMPLES` points, plus one closing rib line per sample.
-pub const WAVE_VERTICES: usize = MAX_FORM_PARTIALS * (WAVE_SAMPLES - 1) * 2 + WAVE_SAMPLES * 2;
+/// Points sampled along a harmonic wave-line (higher so upper harmonics read).
+const WAVE_SAMPLES: usize = 96;
+/// Cycles the fundamental (1st harmonic) shows across a shape's length; the
+/// `k`-th harmonic shows `k` times as many, so partials read as distinct.
+const FUNDAMENTAL_CYCLES: f32 = 1.0;
+/// Max vertices `push_harmonic_surface` appends: `MAX_FORM_PARTIALS` wave-lines
+/// of `WAVE_SAMPLES` points.
+pub const WAVE_VERTICES: usize = MAX_FORM_PARTIALS * (WAVE_SAMPLES - 1) * 2;
 /// Vertices `push_playhead_lines` appends (4 lines).
 pub const PLAYHEAD_VERTICES: usize = 8;
 /// Vertices `push_stage_lines` appends: 12 edges + the floor grid.
@@ -138,61 +141,56 @@ pub fn push_stage_lines(out: &mut Vec<Vertex>, accent: [f32; 3]) {
     }
 }
 
-/// Appends the shape's waveform as a **3D surface** in `color`: the wave
-/// (`table`, one cycle in `[-1, 1]`) is drawn as `slices` polylines swept
-/// across the box's depth (one line per partial — the shape's depth sets how
-/// many), tied together with rib lines. X spans the length, Y the amplitude (to
-/// the box height), Z the depth. More lines = a richer, deeper form.
-pub fn push_wave_lines(
+/// Appends the shape's **harmonic surface** in `color`: one wave-line per
+/// partial, swept across the box's depth. Line `k` is the `(k+1)`-th harmonic
+/// — `(k+1)·FUNDAMENTAL_CYCLES` cycles across the length — at amplitude
+/// `amps[k]` (its filtered strength), scaled along X by the envelope `hull`.
+/// So each line literally *is* one partial: more depth = more lines, a closed
+/// filter shrinks the upper ones, and the envelope shapes them all.
+pub fn push_harmonic_surface(
     out: &mut Vec<Vertex>,
     center: Vec3,
     half: Vec3,
-    table: &[f32],
-    slices: usize,
+    amps: &[f32],
+    count: usize,
+    hull: &[f32],
     color: [f32; 4],
 ) {
-    if table.len() < 2 {
-        return;
-    }
-    let slices = slices.clamp(1, MAX_FORM_PARTIALS);
-    // Position of wave sample `i` at depth slice `s`.
-    let point = |i: usize, s: usize| -> [f32; 3] {
+    let count = count.clamp(1, amps.len().min(MAX_FORM_PARTIALS));
+    let hull_at = |f: f32| -> f32 {
+        if hull.len() < 2 {
+            return 1.0;
+        }
+        hull[((f * (hull.len() - 1) as f32) as usize).min(hull.len() - 1)]
+    };
+    let point = |i: usize, k: usize| -> [f32; 3] {
         let f = i as f32 / (WAVE_SAMPLES - 1) as f32;
-        let idx = ((f * table.len() as f32) as usize).min(table.len() - 1);
-        let zf = if slices > 1 {
-            s as f32 / (slices - 1) as f32
+        let harmonic = (k + 1) as f32;
+        let y = amps[k]
+            * (std::f32::consts::TAU * harmonic * FUNDAMENTAL_CYCLES * f).sin()
+            * hull_at(f);
+        let zf = if count > 1 {
+            k as f32 / (count - 1) as f32
         } else {
             0.5
         };
         [
             center.x - half.x + f * 2.0 * half.x,
-            center.y + table[idx].clamp(-1.0, 1.0) * half.y,
+            center.y + y.clamp(-1.0, 1.0) * half.y,
             center.z - half.z + zf * 2.0 * half.z,
         ]
     };
-    // Each depth slice: a polyline of the wave.
-    for s in 0..slices {
+    for k in 0..count {
         for i in 0..WAVE_SAMPLES - 1 {
             out.push(Vertex {
-                pos: point(i, s),
+                pos: point(i, k),
                 color,
             });
             out.push(Vertex {
-                pos: point(i + 1, s),
+                pos: point(i + 1, k),
                 color,
             });
         }
-    }
-    // Ribs across the depth at each sample, tying the slices into a surface.
-    for i in 0..WAVE_SAMPLES {
-        out.push(Vertex {
-            pos: point(i, 0),
-            color,
-        });
-        out.push(Vertex {
-            pos: point(i, slices - 1),
-            color,
-        });
     }
 }
 

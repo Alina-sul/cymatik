@@ -15,7 +15,7 @@ pub mod mesh;
 pub mod scene;
 
 use crate::colormap::ColorMap;
-use crate::dsp::form::render_form_profile;
+use crate::dsp::form::{envelope_hull, filtered_partials};
 use crate::dsp::stage::bin_freq;
 use crate::params::StageControl;
 use bytemuck::{Pod, Zeroable};
@@ -136,23 +136,26 @@ pub fn viewport(
         let freq = bin_freq(scene::pitch_bin(s.center.y));
         let rgb = colormap.color_for_freq(freq, SHAPE_BRIGHTNESS).to_u8();
         let c = linear_rgb(Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
-        // The form IS the shape's voice: render the actual note profile — the
-        // filtered/driven tone under its envelope hull — as a 3D surface. The
-        // box is dimmed to a faint bounding frame.
+        // The form IS the shape's voice: draw one wave-line per partial (its
+        // depth sets how many), each the k-th harmonic at its filtered
+        // amplitude, all shaped by the envelope hull. The box dims to a frame.
         let alpha = if s.muted { MUTED_ALPHA } else { 1.0 };
-        let profile = render_form_profile(&s.voice, freq, sample_rate);
+        let partials = s.partials();
+        let amps = filtered_partials(s.roughness, partials, &s.voice, freq, sample_rate);
+        let hull = envelope_hull(&s.voice.adsr);
         mesh::push_box_lines(
             &mut vertices,
             s.center,
             s.half,
             [c[0], c[1], c[2], alpha * 0.2],
         );
-        mesh::push_wave_lines(
+        mesh::push_harmonic_surface(
             &mut vertices,
             s.center,
             s.half,
-            &profile,
-            s.partials(),
+            &amps,
+            partials,
+            &hull,
             [c[0], c[1], c[2], alpha],
         );
         if view.scene.selected == Some(i) {

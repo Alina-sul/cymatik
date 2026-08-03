@@ -133,10 +133,11 @@ fn several_voices_sum_together() {
 // --- Form → sound (Phase E) ---
 
 #[test]
-fn wavetable_from_roughness_is_a_sine_at_zero() {
-    use cymatik::dsp::form::wavetable_from_roughness;
-    let table = wavetable_from_roughness(0.0);
-    // Compare against a pure sine of the same length (both peak-normalized).
+fn one_partial_is_a_pure_sine() {
+    use cymatik::dsp::form::wavetable_from_form;
+    // A single partial is a sine regardless of roughness — thinness, not
+    // roughness, gives a pure tone.
+    let table = wavetable_from_form(0.7, 1);
     for (i, &s) in table.iter().enumerate() {
         let phase = i as f32 / table.len() as f32;
         let sine = (std::f32::consts::TAU * phase).sin();
@@ -145,19 +146,37 @@ fn wavetable_from_roughness_is_a_sine_at_zero() {
 }
 
 #[test]
-fn wavetable_from_roughness_gets_brighter() {
-    use cymatik::dsp::form::wavetable_from_roughness;
+fn roughness_tilts_brighter() {
+    use cymatik::dsp::form::wavetable_from_form;
     use cymatik::measure::{Analyzer, spectral_centroid};
-    // A rougher wave has more high-frequency content → higher spectral centroid.
+    // With the same partials, a higher roughness tilts energy up (brighter).
     let centroid = |r: f32| {
-        let table = wavetable_from_roughness(r);
-        // Tile the 512-cycle out to an analysis window.
+        let table = wavetable_from_form(r, 8);
         let buf: Vec<f32> = (0..2048).map(|i| table[i % table.len()]).collect();
         let mut an = Analyzer::default();
         an.analyze(&buf, 48_000.0);
         spectral_centroid(an.spectrum(), 48_000.0 / 2048.0)
     };
-    assert!(centroid(1.0) > centroid(0.0) * 1.5);
+    assert!(centroid(1.0) > centroid(0.0) * 1.3);
+}
+
+#[test]
+fn filtered_partials_shrink_above_the_cutoff() {
+    use cymatik::dsp::filter::FilterType;
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, filtered_partials};
+    use cymatik::dsp::voice::VoiceParams;
+    // A low-pass at ~2× the fundamental leaves the low partials but shrinks the
+    // high ones — so the upper wave-lines get smaller.
+    let v = VoiceParams {
+        filter_type: FilterType::Low,
+        cutoff_hz: 440.0,
+        ..Default::default()
+    };
+    let amps = filtered_partials(1.0, MAX_FORM_PARTIALS, &v, 220.0, SR);
+    assert!(
+        amps[0] > amps[MAX_FORM_PARTIALS - 1] * 3.0,
+        "filter didn't tilt partials"
+    );
 }
 
 #[test]

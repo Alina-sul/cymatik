@@ -26,11 +26,17 @@ pub fn partials_for_depth(depth_frac: f32) -> usize {
     1 + (depth_frac.clamp(0.0, 1.0) * (MAX_FORM_PARTIALS - 1) as f32).round() as usize
 }
 
-/// Builds one cycle from a `roughness` (0…1, the spectral tilt of the upper
-/// partials) summed over `partials` harmonics (the depth-driven count). One
-/// partial is a pure sine regardless of roughness; more partials add richness.
+/// Amplitude of the `k`-th partial (1 = fundamental) for a given `roughness` —
+/// a `1/k^(2−roughness)` spectral tilt. Smooth (0) falls off steeply (mellow);
+/// jagged (1) falls off as `1/k` (a bright saw). The fundamental is always 1,
+/// so **one** partial is a pure sine; **depth** decides how many are summed.
+pub fn partial_amp(roughness: f32, k: usize) -> f32 {
+    1.0 / (k as f32).powf(2.0 - roughness.clamp(0.0, 1.0))
+}
+
+/// Builds one cycle by summing `partials` harmonics at the `roughness` tilt,
+/// normalized to `[-1, 1]`. 1 partial = a pure sine; more = richer.
 pub fn wavetable_from_form(roughness: f32, partials: usize) -> [f32; config::WAVETABLE_LEN] {
-    let r = roughness.clamp(0.0, 1.0);
     let k_max = partials.clamp(1, HARMONICS);
     let mut table = [0.0f32; config::WAVETABLE_LEN];
     let mut peak = 1e-6f32;
@@ -38,12 +44,7 @@ pub fn wavetable_from_form(roughness: f32, partials: usize) -> [f32; config::WAV
         let phase = i as f32 / config::WAVETABLE_LEN as f32;
         let mut v = 0.0;
         for k in 1..=k_max {
-            let amp = if k == 1 {
-                1.0
-            } else {
-                r.powi(k as i32 - 1) / k as f32
-            };
-            v += amp * (std::f32::consts::TAU * k as f32 * phase).sin();
+            v += partial_amp(roughness, k) * (std::f32::consts::TAU * k as f32 * phase).sin();
         }
         *sample = v;
         peak = peak.max(v.abs());
@@ -52,6 +53,41 @@ pub fn wavetable_from_form(roughness: f32, partials: usize) -> [f32; config::WAV
         *sample /= peak;
     }
     table
+}
+
+/// Per-partial amplitudes **after the shape's low-pass**, for drawing each
+/// harmonic as its own wave-line: partial `k` = its `roughness` amplitude times
+/// the filter's magnitude at `k·freq_hz`, so closing the filter visibly shrinks
+/// the upper lines. Slots past `partials` are zero.
+pub fn filtered_partials(
+    roughness: f32,
+    partials: usize,
+    voice: &VoiceParams,
+    freq_hz: f32,
+    sample_rate: f32,
+) -> [f32; MAX_FORM_PARTIALS] {
+    let mut filter = Biquad::new(sample_rate);
+    filter.set(voice.filter_type, voice.cutoff_hz, voice.resonance);
+    let mut amps = [0.0f32; MAX_FORM_PARTIALS];
+    for (k, amp) in amps
+        .iter_mut()
+        .enumerate()
+        .take(partials.clamp(1, MAX_FORM_PARTIALS))
+    {
+        let harmonic = k + 1;
+        *amp = partial_amp(roughness, harmonic) * filter.magnitude(freq_hz * harmonic as f32);
+    }
+    amps
+}
+
+/// The envelope's amplitude hull sampled across a shape's length, for scaling
+/// the drawn harmonics along X (attack rises … release fades).
+pub fn envelope_hull(adsr: &AdsrParams) -> [f32; config::WAVETABLE_LEN] {
+    let mut hull = [0.0f32; config::WAVETABLE_LEN];
+    for (i, h) in hull.iter_mut().enumerate() {
+        *h = adsr_hull(adsr, i as f32 / (config::WAVETABLE_LEN - 1) as f32);
+    }
+    hull
 }
 
 /// Carrier cycles drawn across a shape's length, under its envelope hull.
