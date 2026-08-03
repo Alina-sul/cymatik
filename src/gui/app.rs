@@ -94,7 +94,8 @@ impl CymatikApp {
             params: Params::default(),
             theme: Theme::Dark,
             applied_theme: None,
-            view_mode: ViewMode::TwoD,
+            // The stage is the instrument (the shapes→sound pivot): open on it.
+            view_mode: ViewMode::ThreeD,
             scope_mode: ScopeMode::Wave,
             draw_state: DrawState::default(),
             stage: StageView::default(),

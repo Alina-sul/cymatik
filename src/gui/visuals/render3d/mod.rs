@@ -14,21 +14,25 @@ pub mod camera;
 pub mod mesh;
 pub mod scene;
 
+use crate::colormap::ColorMap;
+use crate::dsp::stage::bin_freq;
 use crate::params::StageControl;
 use bytemuck::{Pod, Zeroable};
 use camera::{OrbitCamera, Ray, Vec3};
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Rgba, Sense, Vec2};
 use eframe::egui_wgpu::{self, wgpu};
-use mesh::{SELECTED_SHADE, SHAPE_SHADE};
 use scene::Scene;
 
-/// The per-frame shader uniforms: camera matrix + accent tint.
+/// The per-frame shader uniforms: the camera matrix (colors are per-vertex).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Uniforms {
     mvp: [[f32; 4]; 4],
-    tint: [f32; 4],
 }
+
+/// Brightness passed to the color map for every bar (full swatch lightness —
+/// selection is marked by an interior lattice, not by dimming the rest).
+const SHAPE_BRIGHTNESS: f32 = 1.0;
 
 /// An in-progress shape drag: which shape, the movement plane (`axis = value`),
 /// and the grab offset so the shape doesn't jump to the pointer.
@@ -75,9 +79,15 @@ pub fn init(cc: &eframe::CreationContext<'_>) -> bool {
 }
 
 /// Fills the available area with the stage: the toolbar row, then the canvas
-/// with the wireframe box, the placed shapes, the sweeping playhead, and
-/// orbit/move/select input.
-pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, ctl: &mut StageControl, accent: Color32) {
+/// with the wireframe box, the placed shapes (tinted by their pitch via the
+/// color map), the sweeping playhead, and orbit/move/select input.
+pub fn viewport(
+    ui: &mut egui::Ui,
+    view: &mut StageView,
+    ctl: &mut StageControl,
+    colormap: &ColorMap,
+    accent: Color32,
+) {
     if !view.available {
         super::placeholder(
             ui,
@@ -102,26 +112,37 @@ pub fn viewport(ui: &mut egui::Ui, view: &mut StageView, ctl: &mut StageControl,
     ui.painter_at(rect)
         .rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
 
-    let mut shapes = Vec::new();
+    // Rebuild the full line list: frame + grid in the accent, every bar in its
+    // pitch's map color at full brightness (the selected one gains an interior
+    // lattice), the playhead in the accent.
+    let accent_rgb = linear_rgb(accent);
+    let mut vertices = Vec::with_capacity(VERTEX_CAPACITY);
+    mesh::push_stage_lines(&mut vertices, accent_rgb);
     for (i, s) in view.scene.shapes.iter().enumerate() {
-        let shade = if view.scene.selected == Some(i) {
-            SELECTED_SHADE
-        } else {
-            SHAPE_SHADE
-        };
-        mesh::push_box_lines(&mut shapes, s.center, s.half, shade);
+        let freq = bin_freq(scene::pitch_bin(s.center.y));
+        let rgb = colormap.color_for_freq(freq, SHAPE_BRIGHTNESS).to_u8();
+        let c = linear_rgb(Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+        mesh::push_box_lines(&mut vertices, s.center, s.half, [c[0], c[1], c[2], 1.0]);
+        if view.scene.selected == Some(i) {
+            mesh::push_selection_mesh(&mut vertices, s.center, s.half, c);
+        }
     }
-    mesh::push_playhead_lines(&mut shapes, view.playhead);
+    mesh::push_playhead_lines(&mut vertices, view.playhead, accent_rgb);
 
-    let tint = Rgba::from(accent);
     let uniforms = Uniforms {
         mvp: view.camera.view_proj(aspect).cols,
-        tint: [tint.r(), tint.g(), tint.b(), tint.a()],
     };
     ui.painter().add(egui_wgpu::Callback::new_paint_callback(
         rect,
-        StageCallback { uniforms, shapes },
+        StageCallback { uniforms, vertices },
     ));
+}
+
+/// Converts an egui sRGB color to the linear RGB the shader writes (the
+/// surface format re-encodes on output).
+fn linear_rgb(c: Color32) -> [f32; 3] {
+    let l = Rgba::from(c);
+    [l.r(), l.g(), l.b()]
 }
 
 /// The row above the canvas: add a bar and the loop/level controls; when a
@@ -287,23 +308,21 @@ struct StageResources {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     uniform_buf: wgpu::Buffer,
-    /// The static stage box + floor grid.
-    stage_buf: wgpu::Buffer,
-    stage_vertex_count: u32,
-    /// The placed shapes' lines, rewritten each frame (fixed capacity).
-    shapes_buf: wgpu::Buffer,
+    /// The whole line list (frame + shapes + playhead), rewritten each frame.
+    vertex_buf: wgpu::Buffer,
 }
 
-/// Vertex capacity of `shapes_buf`: every shape is a 12-edge wireframe box,
-/// plus the playhead plane's outline.
-const SHAPES_BUF_CAPACITY: usize = scene::MAX_SHAPES * 24 + mesh::PLAYHEAD_VERTICES;
+/// Vertex capacity of `vertex_buf`: the stage frame, every shape as a 12-edge
+/// wireframe box, one selection lattice, and the playhead plane's outline.
+const VERTEX_CAPACITY: usize = mesh::STAGE_VERTICES
+    + scene::MAX_SHAPES * 24
+    + mesh::SELECTION_MESH_VERTICES
+    + mesh::PLAYHEAD_VERTICES;
 
 impl StageResources {
     /// Builds the line pipeline, the stage + shape vertex buffers, and the
     /// uniform.
     fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
-        use wgpu::util::DeviceExt;
-
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("stage shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/stage.wgsl").into()),
@@ -338,16 +357,9 @@ impl StageResources {
             }],
         });
 
-        let stage_vertices = mesh::stage_lines();
-        let stage_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let vertex_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("stage vertices"),
-            contents: bytemuck::cast_slice(&stage_vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-
-        let shapes_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("shape vertices"),
-            size: (SHAPES_BUF_CAPACITY * std::mem::size_of::<mesh::Vertex>()) as u64,
+            size: (VERTEX_CAPACITY * std::mem::size_of::<mesh::Vertex>()) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -367,7 +379,7 @@ impl StageResources {
                 buffers: &[wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<mesh::Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
                 }],
             },
             fragment: Some(wgpu::FragmentState {
@@ -394,24 +406,21 @@ impl StageResources {
             pipeline,
             bind_group,
             uniform_buf,
-            stage_buf,
-            stage_vertex_count: stage_vertices.len() as u32,
-            shapes_buf,
+            vertex_buf,
         }
     }
 }
 
-/// The per-frame paint callback: uploads the uniforms + shape lines, then
-/// draws the stage and the shapes.
+/// The per-frame paint callback: uploads the uniforms + line list, then draws.
 ///
 /// Assumes at most one stage viewport per frame: every callback's `prepare`
 /// (and its `write_buffer`) runs before the shared render pass, so with two
-/// viewports the last uniform write would win and both would share one camera.
+/// viewports the last write would win and both would share one camera/scene.
 struct StageCallback {
     uniforms: Uniforms,
-    /// The shapes' wireframe lines (≤ `SHAPES_BUF_CAPACITY`, enforced by
+    /// The frame's full line list (≤ `VERTEX_CAPACITY`, enforced by
     /// `MAX_SHAPES`).
-    shapes: Vec<mesh::Vertex>,
+    vertices: Vec<mesh::Vertex>,
 }
 
 impl egui_wgpu::CallbackTrait for StageCallback {
@@ -425,9 +434,7 @@ impl egui_wgpu::CallbackTrait for StageCallback {
     ) -> Vec<wgpu::CommandBuffer> {
         if let Some(res) = callback_resources.get::<StageResources>() {
             queue.write_buffer(&res.uniform_buf, 0, bytemuck::bytes_of(&self.uniforms));
-            if !self.shapes.is_empty() {
-                queue.write_buffer(&res.shapes_buf, 0, bytemuck::cast_slice(&self.shapes));
-            }
+            queue.write_buffer(&res.vertex_buf, 0, bytemuck::cast_slice(&self.vertices));
         }
         Vec::new()
     }
@@ -443,11 +450,7 @@ impl egui_wgpu::CallbackTrait for StageCallback {
         };
         render_pass.set_pipeline(&res.pipeline);
         render_pass.set_bind_group(0, &res.bind_group, &[]);
-        render_pass.set_vertex_buffer(0, res.stage_buf.slice(..));
-        render_pass.draw(0..res.stage_vertex_count, 0..1);
-        if !self.shapes.is_empty() {
-            render_pass.set_vertex_buffer(0, res.shapes_buf.slice(..));
-            render_pass.draw(0..self.shapes.len() as u32, 0..1);
-        }
+        render_pass.set_vertex_buffer(0, res.vertex_buf.slice(..));
+        render_pass.draw(0..self.vertices.len() as u32, 0..1);
     }
 }

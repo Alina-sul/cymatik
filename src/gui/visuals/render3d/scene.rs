@@ -56,14 +56,19 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// Adds a bar at the stage center (nudged up per existing shape so stacked
-    /// adds stay visible) and selects it. No-op at the `MAX_SHAPES` cap.
+    /// Adds a bar and selects it. No-op at the `MAX_SHAPES` cap.
+    ///
+    /// New bars stagger across the loop (four time slots) while stepping up in
+    /// pitch, so repeated adds land as a visible, audible arpeggio rather than
+    /// an overlapping stack (bars at one spot merge visually into a column).
     pub fn add_bar(&mut self) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
         }
+        let i = self.shapes.len() as f32;
+        let slot = (self.shapes.len() % 4) as f32;
         let mut shape = Shape {
-            center: Vec3::new(0.0, -0.2 + 0.2 * self.shapes.len() as f32, 0.0),
+            center: Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
             half: DEFAULT_HALF,
         };
         shape.clamp_to_stage();
@@ -129,4 +134,11 @@ fn span(lo: f32, hi: f32, half: f32, steps: usize) -> (usize, usize) {
     let cell = |v: f32| ((v + half) / (2.0 * half) * steps as f32) as usize;
     // Nudge off the exact upper edge so `hi` at the boundary stays in-range.
     (cell(lo).min(steps - 1), cell(hi - 1e-6).min(steps - 1))
+}
+
+/// The pitch bin a stage height `y` falls into (what a shape centered there
+/// sounds as) — the display-side twin of the `rasterize` row mapping.
+pub fn pitch_bin(y: f32) -> usize {
+    let bins = config::STAGE_PITCH_BINS;
+    (((y + HALF_Y) / (2.0 * HALF_Y) * bins as f32) as usize).min(bins - 1)
 }

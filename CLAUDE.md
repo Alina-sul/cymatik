@@ -29,7 +29,8 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
 `input`) all live in the library so the integration tests under `tests/` can exercise the DSP.
 
 - `src/dsp/` — hand-written primitives (`osc`, `noise`, `env`, `filter`, `voice`, `pitch`,
-  `smooth`) + `config.rs` (tweakable base sound constants); see `src/dsp/README.md`.
+  `smooth`, `stage` — the stage's grid + semitone oscillator bank) + `config.rs` (tweakable
+  base sound constants); see `src/dsp/README.md`.
 - `src/audio/` — cpal device setup (`mod.rs`) + the real-time render callback (`stream.rs`).
 - `src/params.rs` — the `Params` snapshot sent GUI → audio via `triple_buffer`.
 - `src/measure.rs` — FFT + feature vector (freq, RMS/peak dB, centroid); GUI-side, allocates
@@ -51,8 +52,10 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
   - `style/` — `mod.rs` (dark/light theme) + `fonts.rs` (bundled fonts).
   - `visuals/` — `mod.rs` (view-mode toggle + left-column layout + shared polyline plot) +
     `scope.rs` (oscilloscope/spectrum) + `draw.rs` (draw-to-sound canvas: sketch one cycle →
-    wavetable) + `math_panel.rs` (feature vector + formulas) + `colormap.rs` (swatch editor).
-- `tests/` — one integration-test file per DSP primitive, plus `measure`.
+    wavetable) + `math_panel.rs` (feature vector + formulas) + `colormap.rs` (swatch editor) +
+    `render3d/` (the 3D stage: raw wgpu/WGSL viewport, hand-written camera/picking math,
+    scene + rasterization; see its README).
+- `tests/` — one integration-test file per DSP primitive, plus `measure`, `render3d`, `stage`.
 - `docs/` — plain-language **concept guides** (no code): how the sound works, how the
   visuals/measurements work, and a glossary. Written for zero assumed background; keep them in
   sync as features land.
@@ -67,7 +70,8 @@ main.rs` is a one-liner. The testable core (`dsp/`, `params`) and the app plumbi
   output samples return to the GUI via a ring buffer.
 - **Separation of concerns:** `dsp/` stays pure and unit-testable, independent of GUI/audio
   plumbing.
-- **Monophonic** for v1 (last note wins). Polyphony is a non-goal.
+- **Monophonic live voice** for v1 (last note wins). The *stage* voice is boundedly
+  polyphonic by design (one oscillator per semitone bin); free polyphony stays a non-goal.
 
 ## Stack
 
@@ -111,5 +115,19 @@ moving on.
 - **Phase B design decided (2026-08-01).** The 3D reading is the **stage**: a fixed box where
   Y = pitch, X = loop time (sweeping playhead plane), Z = timbre (sine → drawn wavetable).
   Shapes sound where the playhead crosses them; bounded polyphony (fixed voice bank) enters
-  scope for the stage voice. See `docs/design-shapes-to-sound.md` §2. Sub-phases: B0 wgpu
-  viewport · B1 shapes · B2 scene→grid→voice-bank · B3 integration.
+  scope for the stage voice. See `docs/design-shapes-to-sound.md` §2 + PR #12.
+- **Phase B0 (wgpu stage viewport) — done.** eframe on the wgpu renderer; `gui/visuals/
+  render3d/` with hand-written `Vec3`/`Mat4`/`OrbitCamera` and the wireframe stage box +
+  floor grid via `egui_wgpu::CallbackTrait`. (PR #13)
+- **Phase B1 (placeable shapes) — done.** `render3d/scene.rs` (`Shape`/`Scene`, 16-cap),
+  hand-written ray picking (`pick_ray`, slab ray↔box, axis-plane drags); click select,
+  drag = time×pitch plane, ⇧-drag = floor plane, toolbar add/resize/delete. (PR #14)
+- **Phase B2 (the stage sounds) — done.** `dsp/stage.rs`: `StageGrid` (64 time × 48
+  semitone cells, amp + timbre) rasterized from the scene each frame (own `triple_buffer`)
+  and played by `StageBank` — one oscillator per bin under a loop playhead, sine ↔ drawn-
+  wavetable morph per Z, one-pole cell smoothing; playhead flows audio→GUI and sweeps the
+  viewport; `params.stage` (level, loop 0.5–8 s). (PR #15)
+- **Phase B3 (integration polish) — done.** Bars tinted by their pitch's colormap swatch at
+  full brightness (per-vertex color pipeline; selection shown as a soft interior lattice),
+  staggered-arpeggio add defaults, 3D is the default view, `docs/how-the-stage-works.md`.
+  (PR #16) **Phase B complete.**
