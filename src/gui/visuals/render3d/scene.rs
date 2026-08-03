@@ -15,16 +15,8 @@ pub const MAX_SHAPES: usize = 16;
 /// A new bar's half-extents: long along X (time) — a sustained tone.
 pub const DEFAULT_HALF: Vec3 = Vec3::new(0.4, 0.12, 0.12);
 
-/// Half-extent limits when resizing, per axis. The min is a hair under one
-/// pitch bin so a played note can occupy a single semitone.
-pub const HALF_RANGE: (f32, f32) = (0.02, 1.0);
-
-/// Half-height of one pitch bin in stage space (a single semitone).
-const BIN_HALF_Y: f32 = HALF_Y / config::STAGE_PITCH_BINS as f32;
-
-/// Half-extents of a note-placed bar (Phase D): one semitone tall (pitch-exact)
-/// but a long, deep streak so it reads clearly as a bar on the stage.
-const NOTE_HALF: Vec3 = Vec3::new(0.22, BIN_HALF_Y * 0.98, 0.45);
+/// Half-extent limits when resizing, per axis (min keeps shapes pickable).
+pub const HALF_RANGE: (f32, f32) = (0.05, 1.0);
 
 /// One placed shape: an axis-aligned box, `center ± half`.
 ///
@@ -89,36 +81,20 @@ impl Scene {
     ///
     /// New bars stagger across the loop (four time slots) while stepping up in
     /// pitch, so repeated adds land as a visible, audible arpeggio rather than
-    /// an overlapping stack (bars at one spot merge visually into a column).
+    /// an overlapping stack. They sit toward the **back** (high timbre) so the
+    /// bar's `waveform` is heard immediately; drag it forward to soften toward
+    /// a pure sine.
     pub fn add_bar(&mut self, waveform: Waveform) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
         }
         let i = self.shapes.len() as f32;
         let slot = (self.shapes.len() % 4) as f32;
+        let z = HALF_Z - DEFAULT_HALF.z; // back of the stage → waveform voiced
         let mut shape = Shape::new(
-            Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
+            Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, z),
             DEFAULT_HALF,
         );
-        shape.waveform = waveform;
-        shape.clamp_to_stage();
-        self.push_selected(shape);
-    }
-
-    /// Places a bar for a played MIDI note (Phase D): pitch → height, the loop
-    /// `playhead` (`[0, 1)`) → its X position, one semitone tall, carrying the
-    /// current `waveform` and pushed to the back so that tone is fully heard.
-    /// Selects it. No-op at the `MAX_SHAPES` cap; out-of-range notes clamp to
-    /// the stage's edge bins.
-    pub fn add_note_bar(&mut self, midi: u8, playhead: f32, waveform: Waveform) {
-        if self.shapes.len() >= MAX_SHAPES {
-            return;
-        }
-        let bin = (midi.saturating_sub(config::STAGE_MIN_MIDI) as usize)
-            .min(config::STAGE_PITCH_BINS - 1);
-        let x = -HALF_X + playhead.clamp(0.0, 1.0) * 2.0 * HALF_X;
-        let z = HALF_Z - NOTE_HALF.z; // back of stage → the waveform fully voiced
-        let mut shape = Shape::new(Vec3::new(x, bin_center_y(bin), z), NOTE_HALF);
         shape.waveform = waveform;
         shape.clamp_to_stage();
         self.push_selected(shape);
@@ -220,9 +196,4 @@ fn span(lo: f32, hi: f32, half: f32, steps: usize) -> (usize, usize) {
 pub fn pitch_bin(y: f32) -> usize {
     let bins = config::STAGE_PITCH_BINS;
     (((y + HALF_Y) / (2.0 * HALF_Y) * bins as f32) as usize).min(bins - 1)
-}
-
-/// The stage-space Y at the center of pitch bin `bin` (inverse of `pitch_bin`).
-fn bin_center_y(bin: usize) -> f32 {
-    -HALF_Y + (bin as f32 + 0.5) * 2.0 * BIN_HALF_Y
 }

@@ -15,13 +15,27 @@ mod oscillator;
 use super::knob::knob;
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
+use crate::dsp::osc::Waveform;
 use crate::dsp::voice::VoiceParams;
 use crate::params::Params;
 use eframe::egui;
 
 /// Draws all sound controls, mutating `params` (and the drone `hold` flag).
-pub(super) fn ui(ui: &mut egui::Ui, params: &mut Params, hold: &mut bool) {
+///
+/// When `shape_tone` is `Some`, a stage shape is selected: the Oscillator
+/// section edits *that shape's* waveform + level (the rest of the panel keeps
+/// editing the live voice / stage-wide effects). See [`oscillator::show`].
+pub(super) fn ui(
+    ui: &mut egui::Ui,
+    params: &mut Params,
+    hold: &mut bool,
+    shape_tone: Option<(&mut Waveform, &mut f32)>,
+) {
     egui::ScrollArea::vertical().show(ui, |ui| {
+        if shape_tone.is_some() {
+            ui.weak("▸ a shape is selected — Oscillator edits it. Deselect for the live voice.");
+        }
+
         // Reset every sound parameter to its default.
         if ui
             .button("↺ Reset controls")
@@ -32,7 +46,7 @@ pub(super) fn ui(ui: &mut egui::Ui, params: &mut Params, hold: &mut bool) {
         }
 
         let v = &mut params.voice;
-        oscillator::show(ui, v);
+        oscillator::show(ui, v, shape_tone);
         filter::show(ui, v);
         envelope::show(ui, v);
         effects::show(ui, v);

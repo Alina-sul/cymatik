@@ -138,11 +138,12 @@ moving on.
 - **Phase C1 + C2 (controls polish) — done.** C1: top-bar `⯇ controls` toggle hides the
   right column so the visuals fill the window. C2: per-shape `level` + `muted` on `Shape`,
   stage toolbar gains clear / duplicate / per-shape vol + mute. (PR #18)
-- **Phase D (author the stage from the panel) — in progress (§7 of design doc).** **D0
-  play-to-place:** a top-bar `⏺ record` toggle; while on, keyboard/piano note-ons place a
-  one-semitone bar at that pitch and the live playhead. **D1 waveform→timbre:** each `Shape`
-  carries a `waveform`; the stage grid gains a per-cell waveform and `StageBank` morphs sine
-  → that waveform by Z (front sine → back full character). New/played bars capture the
-  panel's waveform; a per-shape picker changes it. Note bars land at the back so their tone
-  is voiced. Batched on `phase/D0-play-to-place`. Next: note-length→bar-length, freeform
-  shapes.
+- **Phase D (author the stage from the panel) — in progress (§7 of design doc).** Two
+  kept pieces: (1) **waveform → shape timbre** — each `Shape` carries a `waveform`; the
+  stage grid has a per-cell waveform and `StageBank` morphs sine → that waveform by Z
+  (front sine → back full character), generalizing the old sine↔drawn-wavetable morph;
+  new `+ bar`s capture the panel's current waveform. (2) **right panel edits the selected
+  shape** — when a stage shape is selected, the Oscillator section's Waveform + Level edit
+  that shape (via `right_column`'s `shape_tone` arg), no new widgets. Play-to-place / a
+  `⏺ record` toggle were tried and **removed** (confusing next to the Looper's rec;
+  recording stays the Looper's job). Batched on `phase/D0-play-to-place`.

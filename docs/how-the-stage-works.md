@@ -71,13 +71,11 @@ In the toolbar above the stage:
   **mute** (silence one shape without deleting it — it stays faintly drawn),
   **duplicate**, and **delete**.
 
-**Play notes to place them (record mode).** Toggle **`⏺ record`** in the top bar,
-then play the keyboard (computer keys or the on-screen piano): each note you
-play drops a bar at that pitch, at wherever the playhead is right now, using the
-currently selected oscillator waveform (so pick `saw` and play → saw bars). The
-bar lands at the back of the stage so that tone is fully voiced. Play a little
-phrase and it writes itself onto the stage as a row of bars. With record off,
-the keyboard just auditions the live voice without placing anything.
+**Select a shape → the right panel edits it.** Click a bar and the **Oscillator**
+section on the right switches to editing *that shape*: its **Waveform** (the
+character its depth morphs toward) and its **Level**. Deselect (click empty
+space) and the panel goes back to the live keyboard voice. So you shape a bar's
+tone with the same controls you use to shape the synth — no separate widgets.
 
 With the mouse:
 

@@ -77,9 +77,6 @@ pub struct CymatikApp {
     /// Whether the right-hand controls column is hidden so the visuals fill
     /// the window — "manage the sound by visuals only".
     controls_collapsed: bool,
-    /// Stage-record mode (Phase D): while on, playing a note also places its
-    /// shape on the stage at the current playhead. Off = audition only.
-    record: bool,
 }
 
 impl CymatikApp {
@@ -123,7 +120,6 @@ impl CymatikApp {
             cmap_editor: ColorMapEditor::default(),
             show_colors: false,
             controls_collapsed: false,
-            record: false,
         }
     }
 
@@ -181,14 +177,22 @@ impl CymatikApp {
     }
 
     /// Right column: the looper, the playing keys, then the sound controls.
-    /// Returns the piano note held by the pointer this frame, if any.
+    /// Returns the piano note held by the pointer this frame, if any. When a
+    /// stage shape is selected, its waveform + level are handed to the controls
+    /// so the Oscillator section edits the shape instead of the live voice.
     fn draw_right(&mut self, ui: &mut egui::Ui) -> Option<u8> {
+        let shape_tone = self
+            .stage
+            .scene
+            .selected_mut()
+            .map(|s| (&mut s.waveform, &mut s.level));
         controls::right_column(
             ui,
             &mut self.params,
             &mut self.hold,
             &self.looper_state,
             self.sample_rate,
+            shape_tone,
         )
     }
 }
@@ -207,9 +211,7 @@ impl eframe::App for CymatikApp {
         self.analyze();
 
         // Computer-keyboard play (also bumps the trigger on fresh presses).
-        // In record mode the returned note-ons place shapes on the stage.
-        let mut note_ons =
-            keyboard::process_key_events(&ctx, &mut self.params, &mut self.keyboard_state);
+        keyboard::process_key_events(&ctx, &mut self.params, &mut self.keyboard_state);
 
         let mut mouse_note = None;
         egui::CentralPanel::default().show(ui, |ui| {
@@ -240,14 +242,6 @@ impl eframe::App for CymatikApp {
                         .clicked()
                     {
                         self.controls_collapsed = !self.controls_collapsed;
-                    }
-                    // Stage-record: play a note → place its shape on the stage.
-                    if ui
-                        .selectable_label(self.record, "⏺ record")
-                        .on_hover_text("Play notes to place shapes on the stage")
-                        .clicked()
-                    {
-                        self.record = !self.record;
                     }
                 });
             });
@@ -281,24 +275,6 @@ impl eframe::App for CymatikApp {
                 self.cmap_editor.ui(ui, &mut self.colormap);
             });
         self.show_colors = open;
-
-        // A freshly pressed piano key is a note-on too (checked before
-        // `apply_play_state` consumes `prev_mouse_note`).
-        if let Some(note) = mouse_note
-            && mouse_note != self.prev_mouse_note
-        {
-            note_ons.push(note);
-        }
-        // Record mode: each note-on drops its shape at the live playhead,
-        // carrying the current oscillator waveform.
-        if self.record {
-            let waveform = self.params.voice.waveform;
-            for note in note_ons {
-                self.stage
-                    .scene
-                    .add_note_bar(note, self.stage.playhead, waveform);
-            }
-        }
 
         keyboard::apply_play_state(
             &mut self.params,

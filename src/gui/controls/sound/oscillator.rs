@@ -7,7 +7,26 @@ use crate::dsp::voice::VoiceParams;
 use eframe::egui;
 
 /// Draws the Oscillator and Noise groups.
-pub(super) fn show(ui: &mut egui::Ui, v: &mut VoiceParams) {
+///
+/// When `shape_tone` is `Some`, a stage shape is selected: the Oscillator group
+/// shows only its Waveform + Level (which edit that shape), and the Noise group
+/// and pitch controls — which don't apply to a shape — are hidden.
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    v: &mut VoiceParams,
+    shape_tone: Option<(&mut Waveform, &mut f32)>,
+) {
+    if let Some((waveform, level)) = shape_tone {
+        group(ui, "Oscillator · selected shape", |ui| {
+            waveform_selector(ui, waveform);
+            knob("Level", level, config::LEVEL_MIN..=config::LEVEL_MAX)
+                .default(1.0)
+                .hint("The selected shape's volume in the mix.")
+                .show(ui);
+        });
+        return;
+    }
+
     group(ui, "Oscillator", |ui| {
         waveform_selector(ui, &mut v.waveform);
         knob(

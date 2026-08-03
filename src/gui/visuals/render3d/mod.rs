@@ -217,15 +217,6 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, wavefor
             shape.clamp_to_stage();
 
             ui.separator();
-            ui.label("vol");
-            ui.add(
-                egui::DragValue::new(&mut shape.level)
-                    .speed(0.01)
-                    .range(config::LEVEL_MIN..=config::LEVEL_MAX)
-                    .max_decimals(2),
-            )
-            .on_hover_text("this shape's level");
-            waveform_combo(ui, &mut shape.waveform);
             if ui
                 .selectable_label(shape.muted, "mute")
                 .on_hover_text("mute this shape")
@@ -233,8 +224,6 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, wavefor
             {
                 shape.muted = !shape.muted;
             }
-
-            ui.separator();
             duplicate = ui.button("duplicate").clicked();
             delete = ui.button("delete").clicked();
         });
@@ -246,35 +235,6 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, wavefor
     }
     if delete {
         scene.delete_selected();
-    }
-}
-
-/// A compact waveform picker for the selected shape's "character" tone (the
-/// endpoint its depth morphs toward).
-fn waveform_combo(ui: &mut egui::Ui, waveform: &mut Waveform) {
-    egui::ComboBox::from_id_salt("shape_waveform")
-        .selected_text(waveform_label(*waveform))
-        .show_ui(ui, |ui| {
-            for wf in [
-                Waveform::Sine,
-                Waveform::Triangle,
-                Waveform::Saw,
-                Waveform::Square,
-                Waveform::Wavetable,
-            ] {
-                ui.selectable_value(waveform, wf, waveform_label(wf));
-            }
-        });
-}
-
-/// The short label shown for a waveform in the picker.
-fn waveform_label(wf: Waveform) -> &'static str {
-    match wf {
-        Waveform::Sine => "sine",
-        Waveform::Triangle => "tri",
-        Waveform::Saw => "saw",
-        Waveform::Square => "sqr",
-        Waveform::Wavetable => "drawn",
     }
 }
 

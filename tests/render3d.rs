@@ -429,53 +429,7 @@ fn duplicate_copies_the_selection_and_selects_the_copy() {
     assert_eq!(scene.shapes.len(), 2);
 }
 
-// --- Play-to-place (Phase D0) ---
-
-#[test]
-fn add_note_bar_places_at_the_notes_pitch() {
-    use cymatik::dsp::config::STAGE_MIN_MIDI;
-    use cymatik::gui::visuals::render3d::scene::pitch_bin;
-    // The lowest note lands in bin 0; an octave up lands 12 bins higher.
-    for semis in [0u8, 5, 12, 24, 47] {
-        let mut scene = Scene::default();
-        scene.add_note_bar(STAGE_MIN_MIDI + semis, 0.5, Waveform::Sine);
-        assert_eq!(scene.shapes.len(), 1);
-        assert_eq!(pitch_bin(scene.shapes[0].center.y), semis as usize);
-    }
-}
-
-#[test]
-fn add_note_bar_maps_playhead_to_x_and_clamps_range() {
-    let mut scene = Scene::default();
-    scene.add_note_bar(60, 0.0, Waveform::Sine); // playhead at loop start → left of stage
-    let left_x = scene.shapes[0].center.x;
-    scene.add_note_bar(60, 1.0, Waveform::Sine); // playhead at loop end → right of stage
-    let right_x = scene.shapes[1].center.x;
-    assert!(left_x < right_x);
-
-    // Notes past the stage's range clamp to its top/bottom bins.
-    let mut edge = Scene::default();
-    edge.add_note_bar(0, 0.5, Waveform::Sine); // far below C2
-    assert_eq!(
-        cymatik::gui::visuals::render3d::scene::pitch_bin(edge.shapes[0].center.y),
-        0
-    );
-    edge.add_note_bar(240, 0.5, Waveform::Sine); // far above B5
-    assert_eq!(
-        cymatik::gui::visuals::render3d::scene::pitch_bin(edge.shapes[1].center.y),
-        config::STAGE_PITCH_BINS - 1
-    );
-}
-
-#[test]
-fn add_note_bar_respects_the_cap_and_selects() {
-    let mut scene = Scene::default();
-    for _ in 0..MAX_SHAPES + 2 {
-        scene.add_note_bar(60, 0.5, Waveform::Sine);
-    }
-    assert_eq!(scene.shapes.len(), MAX_SHAPES);
-    assert_eq!(scene.selected, Some(MAX_SHAPES - 1));
-}
+// --- Per-shape waveform (Phase D) ---
 
 #[test]
 fn shape_waveform_flows_into_the_grid() {
@@ -497,11 +451,8 @@ fn shape_waveform_flows_into_the_grid() {
 }
 
 #[test]
-fn played_note_bar_carries_the_selected_waveform_at_the_back() {
+fn new_bar_captures_the_current_waveform() {
     let mut scene = Scene::default();
-    scene.add_note_bar(60, 0.5, Waveform::Square);
-    let s = scene.shapes[0];
-    assert_eq!(s.waveform, Waveform::Square);
-    // Back of the stage → timbre near 1 so the waveform is fully voiced.
-    assert!(s.center.z > 0.0, "note bar should sit toward the back");
+    scene.add_bar(Waveform::Square);
+    assert_eq!(scene.shapes[0].waveform, Waveform::Square);
 }
