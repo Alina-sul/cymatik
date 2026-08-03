@@ -71,8 +71,9 @@ pub fn filtered_partials(
 ) -> [f32; MAX_FORM_PARTIALS] {
     let mut filter = Biquad::new(sample_rate);
     filter.set(voice.filter_type, voice.cutoff_hz, voice.resonance);
-    // Drive adds harmonics → treat it as extra spectral tilt for the visual.
-    let tilt = (roughness + voice.drive * 0.7).clamp(0.0, 1.0);
+    // Drive adds harmonics → treat it as strong extra spectral tilt so it
+    // clearly brightens/busies the form (capped so the fundamental still leads).
+    let tilt = (roughness + voice.drive * 1.2).clamp(0.0, 1.6);
     let mut amps = [0.0f32; MAX_FORM_PARTIALS];
     for (k, amp) in amps
         .iter_mut()
@@ -85,23 +86,25 @@ pub fn filtered_partials(
     amps
 }
 
-/// The amplitude hull sampled across a shape's length, for scaling the drawn
-/// harmonics along X: the envelope (attack rises … release fades) times an
-/// **LFO ripple** — when the LFO is on, the surface undulates over the note,
-/// its rate setting how many ripples and its depth how deep.
+/// The envelope's amplitude hull sampled across a shape's length, for scaling
+/// the drawn harmonics along X (attack rises … release fades).
 pub fn envelope_hull(voice: &VoiceParams) -> [f32; config::WAVETABLE_LEN] {
-    // Map the LFO rate (Hz) to a visible number of ripples across the length.
-    let ripples = (voice.lfo_rate * 0.4).clamp(1.0, 12.0);
     let mut hull = [0.0f32; config::WAVETABLE_LEN];
     for (i, h) in hull.iter_mut().enumerate() {
-        let f = i as f32 / (config::WAVETABLE_LEN - 1) as f32;
-        let mut v = adsr_hull(&voice.adsr, f);
-        if voice.lfo_target != LfoTarget::Off {
-            v *= 1.0 - voice.lfo_depth * 0.4 * (1.0 - (std::f32::consts::TAU * ripples * f).cos());
-        }
-        *h = v;
+        *h = adsr_hull(&voice.adsr, i as f32 / (config::WAVETABLE_LEN - 1) as f32);
     }
     hull
+}
+
+/// Vertical wobble of the whole form at time `time_s`, for **animating the
+/// LFO**: when the LFO is on the surface bobs up and down at its rate, deeper
+/// with its depth. `0` when the LFO is off. The caller adds this to the drawn
+/// baseline each frame, so the form visibly wobbles as the LFO runs.
+pub fn lfo_wobble(voice: &VoiceParams, time_s: f32) -> f32 {
+    if voice.lfo_target == LfoTarget::Off {
+        return 0.0;
+    }
+    voice.lfo_depth * 0.35 * (std::f32::consts::TAU * voice.lfo_rate * time_s).sin()
 }
 
 /// Carrier cycles drawn across a shape's length, under its envelope hull.

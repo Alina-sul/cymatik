@@ -148,6 +148,7 @@ pub fn push_stage_lines(out: &mut Vec<Vertex>, accent: [f32; 3]) {
 /// `amps[k]` (its filtered strength), scaled along X by the envelope `hull`.
 /// So each line literally *is* one partial: more depth = more lines, a closed
 /// filter shrinks the upper ones, and the envelope shapes them all.
+#[allow(clippy::too_many_arguments)]
 pub fn push_harmonic_surface(
     out: &mut Vec<Vertex>,
     center: Vec3,
@@ -155,6 +156,7 @@ pub fn push_harmonic_surface(
     amps: &[f32],
     count: usize,
     hull: &[f32],
+    wobble: f32,
     color: [f32; 4],
 ) {
     let count = count.clamp(1, amps.len().min(MAX_FORM_PARTIALS));
@@ -167,9 +169,12 @@ pub fn push_harmonic_surface(
     let point = |i: usize, k: usize| -> [f32; 3] {
         let f = i as f32 / (WAVE_SAMPLES - 1) as f32;
         let harmonic = (k + 1) as f32;
-        let y = amps[k]
+        // The harmonic wave under its envelope hull, on a baseline the LFO bobs
+        // up and down (with a slight travel along the length so it snakes).
+        let wave = amps[k]
             * (std::f32::consts::TAU * harmonic * FUNDAMENTAL_CYCLES * f).sin()
             * hull_at(f);
+        let baseline = wobble * (1.0 + 0.4 * (std::f32::consts::TAU * f).sin());
         let zf = if count > 1 {
             k as f32 / (count - 1) as f32
         } else {
@@ -177,7 +182,7 @@ pub fn push_harmonic_surface(
         };
         [
             center.x - half.x + f * 2.0 * half.x,
-            center.y + y.clamp(-1.0, 1.0) * half.y,
+            center.y + (wave + baseline).clamp(-1.0, 1.0) * half.y,
             center.z - half.z + zf * 2.0 * half.z,
         ]
     };

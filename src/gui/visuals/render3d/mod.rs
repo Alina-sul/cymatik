@@ -15,7 +15,7 @@ pub mod mesh;
 pub mod scene;
 
 use crate::colormap::ColorMap;
-use crate::dsp::form::{envelope_hull, filtered_partials};
+use crate::dsp::form::{envelope_hull, filtered_partials, lfo_wobble};
 use crate::dsp::stage::bin_freq;
 use crate::params::StageControl;
 use bytemuck::{Pod, Zeroable};
@@ -126,6 +126,11 @@ pub fn viewport(
     ui.painter_at(rect)
         .rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
 
+    // Wall-clock time drives the LFO wobble animation; keep repainting so it
+    // moves smoothly.
+    let time = ui.input(|i| i.time) as f32;
+    ui.ctx().request_repaint();
+
     // Rebuild the full line list: frame + grid in the accent, every bar in its
     // pitch's map color at full brightness (the selected one gains an interior
     // lattice), the playhead in the accent.
@@ -138,11 +143,13 @@ pub fn viewport(
         let c = linear_rgb(Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
         // The form IS the shape's voice: draw one wave-line per partial (its
         // depth sets how many), each the k-th harmonic at its filtered
-        // amplitude, all shaped by the envelope hull. The box dims to a frame.
+        // amplitude, shaped by the envelope hull and bobbed by the LFO wobble.
+        // The box dims to a faint frame.
         let alpha = if s.muted { MUTED_ALPHA } else { 1.0 };
         let partials = s.partials();
         let amps = filtered_partials(s.roughness, partials, &s.voice, freq, sample_rate);
         let hull = envelope_hull(&s.voice);
+        let wobble = lfo_wobble(&s.voice, time);
         mesh::push_box_lines(
             &mut vertices,
             s.center,
@@ -156,6 +163,7 @@ pub fn viewport(
             &amps,
             partials,
             &hull,
+            wobble,
             [c[0], c[1], c[2], alpha],
         );
         if view.scene.selected == Some(i) {

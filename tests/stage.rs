@@ -243,28 +243,25 @@ fn form_profile_shows_the_envelope_hull() {
 }
 
 #[test]
-fn lfo_adds_ripple_to_the_form_hull() {
-    use cymatik::dsp::form::envelope_hull;
+fn lfo_wobble_bobs_over_time_when_on() {
+    use cymatik::dsp::form::lfo_wobble;
     use cymatik::dsp::lfo::LfoTarget;
     use cymatik::dsp::voice::VoiceParams;
-    // The LFO makes the hull oscillate — many more direction changes (ripples)
-    // than the plain attack-decay-sustain-release shape.
-    let ripples = |target: LfoTarget| {
-        let v = VoiceParams {
-            lfo_target: target,
-            lfo_rate: 8.0,
-            lfo_depth: 1.0,
-            ..Default::default()
-        };
-        let h = envelope_hull(&v);
-        h.windows(3)
-            .filter(|w| (w[1] - w[0]).signum() != (w[2] - w[1]).signum())
-            .count()
+    let on = VoiceParams {
+        lfo_target: LfoTarget::Amp,
+        lfo_rate: 4.0,
+        lfo_depth: 1.0,
+        ..Default::default()
     };
-    assert!(
-        ripples(LfoTarget::Amp) > ripples(LfoTarget::Off) + 3,
-        "LFO did not ripple the hull ({} vs {})",
-        ripples(LfoTarget::Amp),
-        ripples(LfoTarget::Off)
-    );
+    // Off → no wobble at any time.
+    let off = VoiceParams {
+        lfo_target: LfoTarget::Off,
+        ..on
+    };
+    assert_eq!(lfo_wobble(&off, 0.3), 0.0);
+    // On → it varies with time (bobs), reaching a clear peak within a cycle.
+    let peak = (0..100)
+        .map(|i| lfo_wobble(&on, i as f32 / 400.0).abs())
+        .fold(0.0f32, f32::max);
+    assert!(peak > 0.2, "LFO wobble too weak ({peak})");
 }
