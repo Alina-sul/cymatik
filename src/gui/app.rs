@@ -74,6 +74,9 @@ pub struct CymatikApp {
     cmap_editor: ColorMapEditor,
     /// Whether the color editor window is open (toggled from the top bar).
     show_colors: bool,
+    /// Whether the right-hand controls column is hidden so the visuals fill
+    /// the window — "manage the sound by visuals only".
+    controls_collapsed: bool,
 }
 
 impl CymatikApp {
@@ -116,6 +119,7 @@ impl CymatikApp {
             colormap: ColorMap::default(),
             cmap_editor: ColorMapEditor::default(),
             show_colors: false,
+            controls_collapsed: false,
         }
     }
 
@@ -218,17 +222,33 @@ impl eframe::App for CymatikApp {
                     {
                         self.show_colors = !self.show_colors;
                     }
+                    // Collapse the controls so the visuals fill the window.
+                    let (label, hint) = if self.controls_collapsed {
+                        ("⯈ controls", "Show the controls column")
+                    } else {
+                        ("⯇ controls", "Hide the controls — visuals only")
+                    };
+                    if ui
+                        .selectable_label(self.controls_collapsed, label)
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        self.controls_collapsed = !self.controls_collapsed;
+                    }
                 });
             });
             ui.separator();
 
             // Right: keys + controls (resizable, with a draggable divider).
-            egui::Panel::right("controls_panel")
-                .resizable(true)
-                .default_size(380.0)
-                .show(ui, |ui| {
-                    mouse_note = self.draw_right(ui);
-                });
+            // Hidden when collapsed so the visuals fill the whole window.
+            if !self.controls_collapsed {
+                egui::Panel::right("controls_panel")
+                    .resizable(true)
+                    .default_size(380.0)
+                    .show(ui, |ui| {
+                        mouse_note = self.draw_right(ui);
+                    });
+            }
 
             // Left: visualizations + math panel fill the remaining space.
             egui::CentralPanel::default().show(ui, |ui| {

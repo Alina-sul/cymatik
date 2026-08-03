@@ -119,9 +119,10 @@ supporting layer.
 | # | Name | Deliverable |
 |---|---|---|
 | **A** ✅ | **2D draw → sound** | A draw canvas; the drawn cycle becomes a wavetable oscillator. Pure B. Immediately audible. (PR #11) |
-| **B** | **3D stage → sound** | The stage (§2): **B0** wgpu viewport (eframe wgpu backend, hand-written camera, the empty stage box) · **B1** placeable/editable shapes (bars/blobs, picking) · **B2** scene→grid→voice-bank playback with the sweeping playhead · **B3** integration, view toggle, docs, tests. Bounded polyphony arrives here. |
-| **C** | **Modifier UI + looper ties** | The synth chain becomes a collapsible modifier panel over the stage's output; stage loops meet the looper; per-shape settings. |
-| **D** | **Realism (optional)** | Physical/modal synthesis — the form's geometry sets its resonances. Real cymatics could live here. |
+| **B** ✅ | **3D stage → sound** | The stage (§2): **B0** wgpu viewport · **B1** placeable/editable bars + picking · **B2** scene→grid→voice-bank playback with the sweeping playhead · **B3** pitch-colored bars, 3D default, docs. Bounded polyphony arrived here. (PRs #13–16) |
+| **C** | **Modifier UI + looper ties** | **C0** ✅ the synth's filter/drive/delay process the stage (PR #17) · **C1** ✅ collapsible controls column · **C2** per-shape settings (mute / level / duplicate / clear) · **C3** stage↔looper ties (own design-first PR). |
+| **D** | **Author the stage from the panel** | The big unification (§7): the keyboard + synth controls become tools for *building* shapes — play-to-place, waveform-per-shape, freeform shapes — not a parallel voice. |
+| **E** | **Realism (optional)** | Physical/modal synthesis — the form's geometry sets its resonances. Real cymatics could live here. |
 
 ## 6. Open questions (decide as we go)
 
@@ -138,12 +139,57 @@ supporting layer.
 6. **Grid resolution** — how many time steps and pitch bins; free pitch vs.
    semitone-quantized.
 7. **Voice-bank size** — 8? 16? Governed by what stays comfortably real-time.
-8. **Loop length & tempo** — is the X sweep a fixed period, a tempo control, or
-   tied to the looper's loop length?
+8. ~~Loop length & tempo~~ **Settled in B2:** a per-stage `loop` control
+   (0.5–8 s/sweep), independent of the looper for now (a tie-in is C3).
+
+## 7. The unification: author the stage from the panel (Phase D)
+
+> Direction agreed 2026-08-03. Not built yet; captured so the earlier phases
+> don't paint us into a corner.
+
+Today the app still has **two sound worlds**: the *stage* (shapes → sound) and
+the *live keyboard voice* (plays on top; C0 made the synth a modifier over the
+stage, but the keyboard is still a separate instrument). The goal is to collapse
+them — **the right-hand panel becomes the surface for authoring and shaping the
+stage**, not a parallel voice. Concretely:
+
+- **Play a note → place its shape.** Pressing a key spawns a bar on the stage:
+  Y from the note's pitch, X at the live playhead ("record where the sweep is
+  now"), length growing while the key is held. Playing a melody *draws itself*
+  onto the stage. The keyboard becomes a live shape-input device.
+- **Waveform selector → the shape's timbre.** A bar created while `saw` is
+  chosen *is* a saw bar. This generalizes the current Z axis (a sine↔drawn-
+  wavetable morph) into the full waveform palette. Open: does each shape store
+  its own `waveform`, and how does that coexist with the continuous Z morph —
+  Z picks *between* the two endpoints, waveform picks *which* endpoints?
+- **Click-hold (drone/gate) → sustained authoring.** With hold on, a placed
+  shape keeps growing / sounding as you build, instead of a fixed length.
+- **Draw / build shapes yourself.** Freeform shapes beyond bars — 2D sketched
+  cross-sections, blobs, sculpted 3D forms — so the stage isn't only rectangles.
+  (The 2D `draw` canvas already sketches the timbre wave; this extends "draw" to
+  the *shapes* themselves.)
+
+**Open decisions for Phase D (decide when we start it):**
+
+1. **Record mode.** Does *every* keypress place a shape (littering the stage),
+   or only in an explicit **record** mode / while a "capture" toggle is on? A
+   toggle is almost certainly needed so the keyboard can still audition without
+   committing.
+2. **Note duration → bar length**, quantized to the grid's time columns or free?
+3. **Waveform-per-shape vs. the Z morph** — coexist, or does per-shape waveform
+   subsume Z? (Affects `Shape` + the rasterizer's `timbre` cell.)
+4. **Freeform shape representation** — a per-shape occupancy mask in the grid
+   vs. parametric primitives; how it stays RT-safe (still rasterizes to the same
+   fixed grid, so the audio path is unchanged).
+5. Does the **live voice survive** as its own thing, or fully fold into the
+   stage (everything you play becomes shapes)?
+
+None of this changes the audio contract: whatever the panel authors still
+rasterizes into the same fixed `[time × pitch]` grid the `StageBank` already
+plays, so the real-time path stays allocation- and lock-free.
 
 ---
 
-**Next step:** build **Phase B0 — the wgpu viewport** (eframe wgpu backend,
-hand-written mat4 camera with orbit/zoom, the empty stage box in WGSL) on
-`phase/B0-stage-viewport`. Sound arrives at B2; B0 only has to render and
-orbit without touching the audio thread.
+**Next step:** Phase **C2** — per-shape settings (mute / level / duplicate /
+clear), batched with C1. Then **C3** (stage↔looper) and **Phase D** (§7) each
+get their own design-first PR.

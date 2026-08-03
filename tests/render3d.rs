@@ -257,14 +257,12 @@ fn delete_selected_removes_and_clears_selection() {
 fn pick_returns_the_nearest_hit_shape() {
     let mut scene = Scene::default();
     let half = Vec3::new(0.2, 0.2, 0.2);
-    scene.shapes.push(Shape {
-        center: Vec3::new(1.0, 0.0, 0.0), // far
-        half,
-    });
-    scene.shapes.push(Shape {
-        center: Vec3::new(-1.0, 0.0, 0.0), // near
-        half,
-    });
+    scene
+        .shapes
+        .push(Shape::new(Vec3::new(1.0, 0.0, 0.0), half)); // far
+    scene
+        .shapes
+        .push(Shape::new(Vec3::new(-1.0, 0.0, 0.0), half)); // near
     let ray = Ray {
         origin: Vec3::new(-5.0, 0.0, 0.0),
         dir: Vec3::new(1.0, 0.0, 0.0),
@@ -280,18 +278,12 @@ fn pick_returns_the_nearest_hit_shape() {
 
 #[test]
 fn clamp_to_stage_pulls_shapes_back_inside() {
-    let mut s = Shape {
-        center: Vec3::new(10.0, -10.0, 0.0),
-        half: Vec3::new(0.4, 0.2, 0.2),
-    };
+    let mut s = Shape::new(Vec3::new(10.0, -10.0, 0.0), Vec3::new(0.4, 0.2, 0.2));
     s.clamp_to_stage();
     assert!((s.center.x - (HALF_X - 0.4)).abs() < 1e-5);
     assert!((s.center.y - (-HALF_Y + 0.2)).abs() < 1e-5);
     // Oversized halves clamp to the stage's own extents.
-    let mut big = Shape {
-        center: Vec3::new(0.0, 0.0, 0.0),
-        half: Vec3::new(99.0, 99.0, 99.0),
-    };
+    let mut big = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(99.0, 99.0, 99.0));
     big.clamp_to_stage();
     assert!(big.half.x <= HALF_X && big.half.y <= HALF_Y && big.half.z <= HALF_Z);
 }
@@ -309,10 +301,10 @@ fn rasterize_empty_scene_yields_an_empty_grid() {
 #[test]
 fn rasterize_covers_the_bar_footprint() {
     let mut scene = Scene::default();
-    scene.shapes.push(Shape {
-        center: Vec3::new(0.0, 0.0, 0.0),
-        half: Vec3::new(0.4, 0.12, 0.12),
-    });
+    scene.shapes.push(Shape::new(
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.4, 0.12, 0.12),
+    ));
     let mut grid = StageGrid::default();
     scene.rasterize(&mut grid);
 
@@ -331,10 +323,7 @@ fn rasterize_covers_the_bar_footprint() {
 fn rasterize_maps_depth_to_timbre_extremes() {
     for (z, expected) in [(-HALF_Z + 0.2, 0.1), (HALF_Z - 0.2, 0.9)] {
         let mut scene = Scene::default();
-        let mut shape = Shape {
-            center: Vec3::new(0.0, 0.0, z),
-            half: Vec3::new(0.3, 0.1, 0.2),
-        };
+        let mut shape = Shape::new(Vec3::new(0.0, 0.0, z), Vec3::new(0.3, 0.1, 0.2));
         shape.clamp_to_stage();
         scene.shapes.push(shape);
         let mut grid = StageGrid::default();
@@ -353,10 +342,7 @@ fn rasterize_maps_depth_to_timbre_extremes() {
 fn rasterize_handles_shapes_at_the_stage_edges() {
     let mut scene = Scene::default();
     // A bar pressed into the far top-right-back corner.
-    let mut shape = Shape {
-        center: Vec3::new(HALF_X, HALF_Y, HALF_Z),
-        half: Vec3::new(0.3, 0.1, 0.1),
-    };
+    let mut shape = Shape::new(Vec3::new(HALF_X, HALF_Y, HALF_Z), Vec3::new(0.3, 0.1, 0.1));
     shape.clamp_to_stage();
     scene.shapes.push(shape);
     let mut grid = StageGrid::default();
@@ -382,4 +368,62 @@ fn selection_mesh_stays_inside_its_box_at_soft_alpha() {
         assert!(vert.color[3] > 0.0 && vert.color[3] < 1.0);
         assert_eq!(vert.color[..3], [0.2, 0.9, 0.5]);
     }
+}
+
+// --- Per-shape settings (Phase C2) ---
+
+#[test]
+fn muted_shape_is_skipped_in_rasterize() {
+    let mut scene = Scene::default();
+    scene.shapes.push(Shape::new(
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.4, 0.12, 0.12),
+    ));
+    let mut grid = StageGrid::default();
+    scene.rasterize(&mut grid);
+    assert!(grid.has_content());
+    scene.shapes[0].muted = true;
+    scene.rasterize(&mut grid);
+    assert!(!grid.has_content(), "muted shape must produce no cells");
+}
+
+#[test]
+fn shape_level_scales_the_rasterized_amplitude() {
+    let mut scene = Scene::default();
+    let mut shape = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.12, 0.12));
+    shape.level = 0.5;
+    scene.shapes.push(shape);
+    let mut grid = StageGrid::default();
+    scene.rasterize(&mut grid);
+    let mid_col = config::STAGE_TIME_STEPS / 2;
+    let mid_bin = config::STAGE_PITCH_BINS / 2;
+    assert!((grid.amp[mid_col][mid_bin] - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn clear_removes_everything() {
+    let mut scene = Scene::default();
+    scene.add_bar();
+    scene.add_bar();
+    scene.clear();
+    assert!(scene.shapes.is_empty());
+    assert_eq!(scene.selected, None);
+}
+
+#[test]
+fn duplicate_copies_the_selection_and_selects_the_copy() {
+    let mut scene = Scene::default();
+    scene.add_bar();
+    scene.shapes[0].level = 0.3;
+    scene.duplicate_selected();
+    assert_eq!(scene.shapes.len(), 2);
+    assert_eq!(scene.selected, Some(1));
+    // The copy carries the original's settings and lands inside the stage.
+    assert!((scene.shapes[1].level - 0.3).abs() < 1e-6);
+    let c = scene.shapes[1].center;
+    assert!(c.x.abs() <= HALF_X && c.y.abs() <= HALF_Y);
+    // Nothing selected → no-op.
+    scene.selected = None;
+    scene.duplicate_selected();
+    assert_eq!(scene.shapes.len(), 2);
 }

@@ -66,7 +66,10 @@ In the toolbar above the stage:
 - **`+ bar`** — place a new bar (up to 16 shapes).
 - **`loop`** — seconds per sweep (0.5–8 s). Shorter = faster rhythm.
 - **`level`** — the stage's volume in the overall mix.
-- With a shape selected: **length / height / depth** fields and **delete**.
+- **`clear`** — remove every shape.
+- With a shape selected: **length / height / depth** fields, a **vol** field and
+  **mute** (silence one shape without deleting it — it stays faintly drawn),
+  **duplicate**, and **delete**.
 
 With the mouse:
 

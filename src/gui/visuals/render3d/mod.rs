@@ -33,6 +33,8 @@ struct Uniforms {
 /// Brightness passed to the color map for every bar (full swatch lightness —
 /// selection is marked by an interior lattice, not by dimming the rest).
 const SHAPE_BRIGHTNESS: f32 = 1.0;
+/// Contour alpha for a muted shape — faint, so it reads as present but silent.
+const MUTED_ALPHA: f32 = 0.3;
 
 /// An in-progress shape drag: which shape, the movement plane (`axis = value`),
 /// and the grab offset so the shape doesn't jump to the pointer.
@@ -122,7 +124,9 @@ pub fn viewport(
         let freq = bin_freq(scene::pitch_bin(s.center.y));
         let rgb = colormap.color_for_freq(freq, SHAPE_BRIGHTNESS).to_u8();
         let c = linear_rgb(Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
-        mesh::push_box_lines(&mut vertices, s.center, s.half, [c[0], c[1], c[2], 1.0]);
+        // Muted shapes render faint so they read as present-but-silent.
+        let alpha = if s.muted { MUTED_ALPHA } else { 1.0 };
+        mesh::push_box_lines(&mut vertices, s.center, s.half, [c[0], c[1], c[2], alpha]);
         if view.scene.selected == Some(i) {
             mesh::push_selection_mesh(&mut vertices, s.center, s.half, c);
         }
@@ -145,8 +149,9 @@ fn linear_rgb(c: Color32) -> [f32; 3] {
     [l.r(), l.g(), l.b()]
 }
 
-/// The row above the canvas: add a bar and the loop/level controls; when a
-/// shape is selected, its size fields (full extents, not halves) and delete.
+/// The rows above the canvas: a global row (add / clear / loop / level) and,
+/// when a shape is selected, a per-shape row (size / volume / mute / duplicate
+/// / delete).
 fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
     use crate::dsp::config;
 
@@ -158,6 +163,13 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
             .clicked()
         {
             scene.add_bar();
+        }
+        if ui
+            .add_enabled(!scene.shapes.is_empty(), egui::Button::new("clear"))
+            .on_hover_text("remove every shape")
+            .clicked()
+        {
+            scene.clear();
         }
 
         ui.separator();
@@ -178,10 +190,13 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
                 .max_decimals(2),
         )
         .on_hover_text("stage output level");
+    });
 
-        let mut delete = false;
-        if let Some(shape) = scene.selected_mut() {
-            ui.separator();
+    // Per-shape row: shown only with a selection. Button intents are collected
+    // while the shape is borrowed, then applied after the borrow ends.
+    let (mut duplicate, mut delete) = (false, false);
+    if let Some(shape) = scene.selected_mut() {
+        ui.horizontal(|ui| {
             for (label, half, max) in [
                 ("length", &mut shape.half.x, mesh::HALF_X),
                 ("height", &mut shape.half.y, mesh::HALF_Y),
@@ -198,15 +213,37 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl) {
                 *half = size * 0.5;
             }
             shape.clamp_to_stage();
+
             ui.separator();
+            ui.label("vol");
+            ui.add(
+                egui::DragValue::new(&mut shape.level)
+                    .speed(0.01)
+                    .range(config::LEVEL_MIN..=config::LEVEL_MAX)
+                    .max_decimals(2),
+            )
+            .on_hover_text("this shape's level");
+            if ui
+                .selectable_label(shape.muted, "mute")
+                .on_hover_text("mute this shape")
+                .clicked()
+            {
+                shape.muted = !shape.muted;
+            }
+
+            ui.separator();
+            duplicate = ui.button("duplicate").clicked();
             delete = ui.button("delete").clicked();
-        } else {
-            ui.weak("drag a shape to move it (⇧ = floor plane) · drag space to orbit");
-        }
-        if delete {
-            scene.delete_selected();
-        }
-    });
+        });
+    } else {
+        ui.weak("drag a shape to move it (⇧ = floor plane) · drag space to orbit");
+    }
+    if duplicate {
+        scene.duplicate_selected();
+    }
+    if delete {
+        scene.delete_selected();
+    }
 }
 
 /// Applies pointer input: click selects, drag on a shape moves it in a plane,
