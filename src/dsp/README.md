@@ -20,7 +20,7 @@ from the real-time audio callback.
 | `voice.rs` | One monophonic voice: `osc + noise → filter → drive → ADSR → tremolo → master → delay`, with LFO routing and smoothed amplitude params. | `Voice`, `VoiceParams` |
 | `pitch.rs` | Pitch conversions shared with the GUI/input layer. | `midi_to_hz`, `cents_to_ratio`, `note_name` |
 | `smooth.rs` | One-pole parameter smoother (click-free slider changes). | `Smoother` |
-| `stage.rs` | The stage voice (Phase B): a time × pitch grid rasterized from the 3D scene, played by a bank of semitone oscillators under a sweeping loop playhead; per-bin sine ↔ drawn-wavetable timbre morph, one-pole-smoothed cells. `StageChain` (Phase C) runs that output through the synth's filter → drive → delay with the same panel params. | `StageGrid`, `StageBank`, `StageChain`, `bin_freq` |
+| `stage.rs` | The stage (Phase E): **each placed shape is a full `Voice`**. The GUI ships a `StageSnapshot` (a fixed bank of `ShapeVoice` = a shape's `VoiceParams` + its loop-time span); `StageVoices` runs one real `Voice` per slot, firing note-on/off as the loop playhead enters/leaves each span — so a shape's length is its note duration, its height its pitch, and its whole voice (filter/env/delay) its tone. | `StageSnapshot`, `ShapeVoice`, `StageVoices`, `bin_freq` |
 
 ## Signal flow (one voice)
 

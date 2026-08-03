@@ -138,12 +138,13 @@ moving on.
 - **Phase C1 + C2 (controls polish) — done.** C1: top-bar `⯇ controls` toggle hides the
   right column so the visuals fill the window. C2: per-shape `level` + `muted` on `Shape`,
   stage toolbar gains clear / duplicate / per-shape vol + mute. (PR #18)
-- **Phase D (author the stage from the panel) — in progress (§7 of design doc).** Two
-  kept pieces: (1) **waveform → shape timbre** — each `Shape` carries a `waveform`; the
-  stage grid has a per-cell waveform and `StageBank` morphs sine → that waveform by Z
-  (front sine → back full character), generalizing the old sine↔drawn-wavetable morph;
-  new `+ bar`s capture the panel's current waveform. (2) **right panel edits the selected
-  shape** — when a stage shape is selected, the Oscillator section's Waveform + Level edit
-  that shape (via `right_column`'s `shape_tone` arg), no new widgets. Play-to-place / a
-  `⏺ record` toggle were tried and **removed** (confusing next to the Looper's rec;
-  recording stays the Looper's job). Batched on `phase/D0-play-to-place`.
+- **Phase E (each shape is a Voice) — in progress.** Big rewrite of the stage engine: the
+  amp/timbre grid + oscillator bank (`StageGrid`/`StageBank`) and the C0 stage-wide
+  `StageChain` are **replaced** by a **per-shape voice bank**. Each `Shape` carries a full
+  `VoiceParams`; the GUI ships a `StageSnapshot` (`[ShapeVoice; 16]` = params + loop-time
+  span); the audio `StageVoices` runs one real `Voice` per slot, firing note-on/off as the
+  playhead crosses each shape's X-span. So **length = note duration** (envelope plays over
+  it), **height = pitch**, and the **whole right panel edits the selected shape's voice**
+  (currently Oscillator waveform + level via `shape_tone`; full-panel wiring is the next
+  step). Branch `phase/E1-shape-voices`. Design + memory: `stage-shape-as-voice`. Remaining
+  E steps: full panel → shape · form→wavetable (silhouette/palette/roughness) · sketch mode.

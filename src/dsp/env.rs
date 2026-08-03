@@ -9,7 +9,7 @@ use crate::dsp::config;
 /// Attack / decay / sustain / release settings.
 ///
 /// Times are in seconds; `sustain` is a level in `[0, 1]`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdsrParams {
     pub attack: f32,
     pub decay: f32,

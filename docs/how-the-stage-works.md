@@ -45,19 +45,17 @@ the same color language.
 
 ## 3. What the playhead actually plays
 
-Behind the scenes the stage is turned into a grid — think of a piece of graph
-paper wrapped over the box's side: **64 time columns** across, **48 semitone
-rows** up. A shape simply fills the cells it covers. This happens every frame,
-so the sound updates the instant you move something.
+Each shape is a **complete synth voice** — the same engine the keyboard plays
+(oscillator + filter + envelope + delay). The stage runs up to 16 of them at
+once. As the sweeping playhead **enters** a shape it fires that voice's
+note-on, and **leaves** fires its note-off — so the shape's **length is the
+note's duration**, and its envelope (attack/decay/sustain/release) plays out
+over that span. Its **height** sets the pitch. Its **voice settings** — the
+right panel while it's selected — are its tone.
 
-The audio engine holds one tiny oscillator per semitone row — 48 of them.
-As the playhead enters a column, each filled cell's oscillator fades in (a few
-milliseconds, so there are no clicks) at that row's exact note frequency; empty
-cells fade out. The cell also carries its shape's **depth**, which sets how far
-that oscillator is morphed from a sine toward your drawn wave.
-
-That's the entire mechanism: *geometry → grid → oscillators*. There is no
-hidden sequencer — the "score" literally is the shape layout.
+That's the whole mechanism: *each shape is a note with its own voice, gated by
+its position in the loop*. There is no hidden sequencer; the "score" is the
+shapes themselves.
 
 ## 4. The controls
 

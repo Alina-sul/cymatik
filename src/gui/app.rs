@@ -16,7 +16,7 @@ use super::visuals::{self, ViewData, ViewMode};
 use crate::colormap::ColorMap;
 use crate::dsp::config;
 use crate::dsp::pitch::note_name;
-use crate::dsp::stage::StageGrid;
+use crate::dsp::stage::StageSnapshot;
 use crate::looper::LooperState;
 use crate::measure::{Analyzer, Features};
 use crate::params::Params;
@@ -63,9 +63,9 @@ pub struct CymatikApp {
     /// Latest looper display state, read each frame.
     looper_state: LooperState,
 
-    // --- Stage sound (Phase B2) ---
-    /// Producer end of the rasterized-scene grid `triple_buffer`.
-    stage_grid_tx: triple_buffer::Input<StageGrid>,
+    // --- Stage sound (Phase E: each shape is a voice) ---
+    /// Producer end of the per-shape voice snapshot `triple_buffer`.
+    stage_snap_tx: triple_buffer::Input<StageSnapshot>,
     /// Consumer end of the audio-thread playhead position.
     stage_playhead_rx: triple_buffer::Output<f32>,
 
@@ -84,7 +84,7 @@ impl CymatikApp {
     /// audio→GUI sample buffer, and the device sample rate.
     pub fn new(
         params_tx: triple_buffer::Input<Params>,
-        stage_grid_tx: triple_buffer::Input<StageGrid>,
+        stage_snap_tx: triple_buffer::Input<StageSnapshot>,
         stream: cpal::Stream,
         scope_buf: ScopeBuffer,
         sample_rate: f32,
@@ -114,7 +114,7 @@ impl CymatikApp {
             analysis_window: Vec::with_capacity(config::FFT_SIZE),
             looper_state_rx,
             looper_state: LooperState::default(),
-            stage_grid_tx,
+            stage_snap_tx,
             stage_playhead_rx,
             colormap: ColorMap::default(),
             cmap_editor: ColorMapEditor::default(),
@@ -141,12 +141,12 @@ impl CymatikApp {
             .analyze(&self.analysis_window, self.sample_rate);
         self.looper_state = *self.looper_state_rx.read();
 
-        // Stage: rasterize the scene straight into the grid buffer (no copy)
-        // and pull the audio thread's playhead for the viewport sweep line.
+        // Stage: write the scene straight into the voice snapshot buffer (no
+        // copy) and pull the audio thread's playhead for the viewport sweep.
         self.stage
             .scene
-            .rasterize(self.stage_grid_tx.input_buffer_mut());
-        self.stage_grid_tx.publish();
+            .write_snapshot(self.stage_snap_tx.input_buffer_mut());
+        self.stage_snap_tx.publish();
         self.stage.playhead = *self.stage_playhead_rx.read();
     }
 
@@ -185,7 +185,7 @@ impl CymatikApp {
             .stage
             .scene
             .selected_mut()
-            .map(|s| (&mut s.waveform, &mut s.level));
+            .map(|s| (&mut s.voice.waveform, &mut s.voice.master));
         controls::right_column(
             ui,
             &mut self.params,
