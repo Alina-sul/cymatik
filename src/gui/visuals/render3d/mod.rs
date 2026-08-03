@@ -38,13 +38,19 @@ const SHAPE_BRIGHTNESS: f32 = 1.0;
 const MUTED_ALPHA: f32 = 0.3;
 
 /// An in-progress shape drag: which shape, the plane it acts in (`axis =
-/// value`), the grab offset (so the shape doesn't jump to the pointer), and
-/// whether it's a resize (⌥) rather than a move.
+/// value`), and whether it's a resize (⌥) rather than a move.
+///
+/// `offset` keeps the drag relative so the shape doesn't jump to the pointer:
+/// for a **move** it is `center − grab` (added to the pointer → the center);
+/// for a **resize** it is `half − |grab − center|` per axis (added to the
+/// pointer's distance from `center` → the new half-extent). `center` is the
+/// shape's center at drag start, held fixed while resizing.
 struct DragMove {
     index: usize,
     axis: usize,
     value: f32,
     offset: Vec3,
+    center: Vec3,
     resize: bool,
 }
 
@@ -208,12 +214,15 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, wavefor
             ] {
                 ui.label(label);
                 let mut size = *half * 2.0;
-                ui.add(
-                    egui::DragValue::new(&mut size)
-                        .speed(0.02)
-                        .range(scene::HALF_RANGE.0 * 2.0..=max * 2.0)
-                        .max_decimals(2),
-                );
+                // Scope each field's id so the three don't collide in the loop.
+                ui.push_id(label, |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut size)
+                            .speed(0.02)
+                            .range(scene::HALF_RANGE.0 * 2.0..=max * 2.0)
+                            .max_decimals(2),
+                    );
+                });
                 *half = size * 0.5;
             }
             shape.clamp_to_stage();
@@ -278,12 +287,26 @@ fn handle_input(
             // so it changes length (duration) and height (pitch span).
             let axis = if shift && !alt { 1 } else { 2 };
             let value = if axis == 1 { s.center.y } else { s.center.z };
-            ray.hit_axis_plane(axis, value).map(|grab| DragMove {
-                index,
-                axis,
-                value,
-                offset: s.center - grab,
-                resize: alt,
+            ray.hit_axis_plane(axis, value).map(|grab| {
+                // Keep the drag relative to where the shape was grabbed so it
+                // doesn't jump: for resize, offset = half − |grab − center|.
+                let offset = if alt {
+                    Vec3::new(
+                        s.half.x - (grab.x - s.center.x).abs(),
+                        s.half.y - (grab.y - s.center.y).abs(),
+                        0.0,
+                    )
+                } else {
+                    s.center - grab
+                };
+                DragMove {
+                    index,
+                    axis,
+                    value,
+                    offset,
+                    center: s.center,
+                    resize: alt,
+                }
             })
         });
     }
@@ -296,11 +319,13 @@ fn handle_input(
                     && let Some(shape) = view.scene.shapes.get_mut(drag.index)
                 {
                     if drag.resize {
-                        // ⌥-resize: the grabbed corner follows the pointer, so
-                        // the half-extents track its distance from the (fixed)
-                        // center — length on X, pitch-span on Y.
-                        shape.half.x = (p.x - shape.center.x).abs();
-                        shape.half.y = (p.y - shape.center.y).abs();
+                        // ⌥-resize: the half-extents track the pointer's
+                        // distance from the fixed drag-start center, plus the
+                        // grab offset so there's no jump — length on X, pitch
+                        // span on Y. Center stays put.
+                        shape.center = drag.center;
+                        shape.half.x = ((p.x - drag.center.x).abs() + drag.offset.x).max(0.0);
+                        shape.half.y = ((p.y - drag.center.y).abs() + drag.offset.y).max(0.0);
                     } else {
                         // Move in the plane only: the normal axis stays put.
                         let target = p + drag.offset;
