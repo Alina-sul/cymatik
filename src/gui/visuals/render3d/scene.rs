@@ -1,9 +1,11 @@
-//! The stage scene (Phase B1): the shapes placed in the box and the selection.
-//! Pure geometry + bookkeeping — rendering stays in `mod.rs`, sound arrives in
-//! Phase B2 when the scene is rasterized into the time × pitch grid.
+//! The stage scene: the shapes placed in the box (Phase B1) and their
+//! rasterization into the time × pitch sound grid (Phase B2). Pure geometry +
+//! bookkeeping — rendering stays in `mod.rs`.
 
 use super::camera::{Ray, Vec3};
 use super::mesh::{HALF_X, HALF_Y, HALF_Z};
+use crate::dsp::config;
+use crate::dsp::stage::StageGrid;
 
 /// Maximum number of shapes on the stage. Chosen to match the bounded voice
 /// bank planned for Phase B2 (one sounding shape per voice, worst case).
@@ -90,4 +92,41 @@ impl Scene {
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(i, _)| i)
     }
+
+    /// Rasterizes the shapes into `grid`: every cell a shape covers gets full
+    /// amplitude, and the shape's depth becomes the cell's timbre (front of
+    /// stage = 0 = sine, back = 1 = the drawn wavetable). Overlaps keep the
+    /// later shape's timbre.
+    pub fn rasterize(&self, grid: &mut StageGrid) {
+        *grid = StageGrid::default();
+        for s in &self.shapes {
+            let (c0, c1) = span(
+                s.center.x - s.half.x,
+                s.center.x + s.half.x,
+                HALF_X,
+                config::STAGE_TIME_STEPS,
+            );
+            let (b0, b1) = span(
+                s.center.y - s.half.y,
+                s.center.y + s.half.y,
+                HALF_Y,
+                config::STAGE_PITCH_BINS,
+            );
+            let timbre = (s.center.z + HALF_Z) / (2.0 * HALF_Z);
+            for col in c0..=c1 {
+                for bin in b0..=b1 {
+                    grid.amp[col][bin] = 1.0;
+                    grid.timbre[col][bin] = timbre;
+                }
+            }
+        }
+    }
+}
+
+/// Maps the stage-space interval `[lo, hi]` (an axis with half-extent `half`)
+/// to the inclusive index range it covers in a grid of `steps` cells.
+fn span(lo: f32, hi: f32, half: f32, steps: usize) -> (usize, usize) {
+    let cell = |v: f32| ((v + half) / (2.0 * half) * steps as f32) as usize;
+    // Nudge off the exact upper edge so `hi` at the boundary stays in-range.
+    (cell(lo).min(steps - 1), cell(hi - 1e-6).min(steps - 1))
 }

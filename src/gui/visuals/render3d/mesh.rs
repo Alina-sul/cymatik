@@ -21,6 +21,10 @@ const GRID_SHADE: f32 = 0.25;
 pub const SHAPE_SHADE: f32 = 0.55;
 /// Shade of the selected shape — brightest thing on stage.
 pub const SELECTED_SHADE: f32 = 1.0;
+/// Shade of the sweeping playhead plane.
+const PLAYHEAD_SHADE: f32 = 0.8;
+/// Vertices `push_playhead_lines` appends (4 lines).
+pub const PLAYHEAD_VERTICES: usize = 8;
 
 /// One line-list vertex: a position and a shade the shader multiplies into the
 /// tint's alpha (edges bright, grid dim).
@@ -53,6 +57,26 @@ pub fn push_box_lines(out: &mut Vec<Vertex>, center: Vec3, half: Vec3, shade: f3
                 out.push(Vertex { pos: a, shade });
                 out.push(Vertex { pos: b, shade });
             }
+        }
+    }
+}
+
+/// Appends the playhead: the outline of the YZ plane at loop position
+/// `playhead` (`[0, 1)` mapped across the X axis).
+pub fn push_playhead_lines(out: &mut Vec<Vertex>, playhead: f32) {
+    let x = -HALF_X + playhead.clamp(0.0, 1.0) * 2.0 * HALF_X;
+    let corners = [
+        [x, -HALF_Y, -HALF_Z],
+        [x, HALF_Y, -HALF_Z],
+        [x, HALF_Y, HALF_Z],
+        [x, -HALF_Y, HALF_Z],
+    ];
+    for i in 0..4 {
+        for pos in [corners[i], corners[(i + 1) % 4]] {
+            out.push(Vertex {
+                pos,
+                shade: PLAYHEAD_SHADE,
+            });
         }
     }
 }
