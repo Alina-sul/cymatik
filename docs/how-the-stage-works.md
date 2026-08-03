@@ -69,18 +69,19 @@ In the toolbar above the stage:
   **mute** (silence one shape without deleting it — it stays faintly drawn),
   **duplicate**, and **delete**.
 
-**Select a shape → the right panel edits it.** Click a bar and the **Oscillator**
-section on the right switches to editing *that shape*: its **Waveform** (the
-character its depth morphs toward) and its **Level**. Deselect (click empty
-space) and the panel goes back to the live keyboard voice. So you shape a bar's
-tone with the same controls you use to shape the synth — no separate widgets.
+**Select a shape → the whole right panel edits it.** Click a bar and the entire
+sound panel — **Oscillator, Filter, Envelope, Effects, …** — switches to editing
+*that shape's voice*. Change its filter cutoff, its attack, its delay: it's a
+full synth voice. Deselect (click empty space) and the panel goes back to the
+live keyboard voice. Same controls you use for the synth, now shaping the block.
 
 With the mouse:
-
 - **Click** a shape to select it (it glows brightest).
 - **Drag** a shape to move it in the *time × pitch* wall — the everyday
-  musical moves.
-- **⇧ + drag** to move it in the *time × depth* floor — changing its tone.
+  musical moves; **⇧-drag** moves it on the floor plane instead.
+- **⌥-drag** (Option) to **resize** it — wider = a longer note, taller = a
+  wider pitch span. The toolbar's length/height/depth fields track the drag,
+  and editing them resizes the shape.
 - **Drag empty space** to orbit the camera; **scroll** to zoom.
 
 ## 5. How it fits the rest of the app

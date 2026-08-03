@@ -15,54 +15,62 @@ mod oscillator;
 use super::knob::knob;
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
-use crate::dsp::osc::Waveform;
 use crate::dsp::voice::VoiceParams;
 use crate::params::Params;
 use eframe::egui;
 
 /// Draws all sound controls, mutating `params` (and the drone `hold` flag).
 ///
-/// When `shape_tone` is `Some`, a stage shape is selected: the Oscillator
-/// section edits *that shape's* waveform + level (the rest of the panel keeps
-/// editing the live voice / stage-wide effects). See [`oscillator::show`].
+/// When `shape_voice` is `Some`, a stage shape is selected: the **whole** panel
+/// (oscillator, filter, envelope, effects, …) edits *that shape's* voice
+/// instead of the live keyboard voice. The drone toggle stays live-voice-only.
 pub(super) fn ui(
     ui: &mut egui::Ui,
     params: &mut Params,
     hold: &mut bool,
-    shape_tone: Option<(&mut Waveform, &mut f32)>,
+    shape_voice: Option<&mut VoiceParams>,
 ) {
     egui::ScrollArea::vertical().show(ui, |ui| {
-        if shape_tone.is_some() {
-            ui.weak("▸ a shape is selected — Oscillator edits it. Deselect for the live voice.");
+        let editing_shape = shape_voice.is_some();
+        // The voice the panel edits: the selected shape's, or the live voice.
+        let v = match shape_voice {
+            Some(sv) => sv,
+            None => &mut params.voice,
+        };
+
+        if editing_shape {
+            ui.weak("▸ editing the selected shape's voice. Click empty space for the live voice.");
         }
 
-        // Reset every sound parameter to its default.
+        // Reset every parameter of the edited voice to its default.
         if ui
             .button("↺ Reset controls")
-            .on_hover_text("Reset all sound controls to their defaults.")
+            .on_hover_text("Reset the edited voice to its defaults.")
             .clicked()
         {
-            params.voice = VoiceParams::default();
+            *v = VoiceParams::default();
         }
 
-        let v = &mut params.voice;
-        oscillator::show(ui, v, shape_tone);
+        oscillator::show(ui, v, editing_shape);
         filter::show(ui, v);
         envelope::show(ui, v);
         effects::show(ui, v);
         modulation::show(ui, v);
         mixer::show(ui, v);
 
-        ui.add_space(6.0);
-        ui.separator();
-        // Toggling drone on counts as a note-on.
-        if ui
-            .checkbox(hold, "Hold (drone)")
-            .on_hover_text("Keep the gate open with no key held — drone at the current pitch.")
-            .changed()
-            && *hold
-        {
-            params.trigger += 1;
+        // The drone toggle plays the live voice; hide it while editing a shape.
+        if !editing_shape {
+            ui.add_space(6.0);
+            ui.separator();
+            // Toggling drone on counts as a note-on.
+            if ui
+                .checkbox(hold, "Hold (drone)")
+                .on_hover_text("Keep the gate open with no key held — drone at the current pitch.")
+                .changed()
+                && *hold
+            {
+                params.trigger += 1;
+            }
         }
     });
 }

@@ -144,7 +144,9 @@ moving on.
   `VoiceParams`; the GUI ships a `StageSnapshot` (`[ShapeVoice; 16]` = params + loop-time
   span); the audio `StageVoices` runs one real `Voice` per slot, firing note-on/off as the
   playhead crosses each shape's X-span. So **length = note duration** (envelope plays over
-  it), **height = pitch**, and the **whole right panel edits the selected shape's voice**
-  (currently Oscillator waveform + level via `shape_tone`; full-panel wiring is the next
-  step). Branch `phase/E1-shape-voices`. Design + memory: `stage-shape-as-voice`. Remaining
-  E steps: full panel → shape · form→wavetable (silhouette/palette/roughness) · sketch mode.
+  it), **height = pitch**, and the **whole sound panel edits the selected shape's voice**
+  (`right_column` takes `Option<&mut VoiceParams>`; pitch/noise/drone hidden while editing a
+  shape). **⌥-drag** in the viewport resizes a shape (length = duration, height = pitch
+  span), synced with the toolbar size fields. Branch `phase/E1-shape-voices`. Design +
+  memory: `stage-shape-as-voice`. Remaining E steps: form→wavetable
+  (silhouette/palette/roughness) · sketch mode.
