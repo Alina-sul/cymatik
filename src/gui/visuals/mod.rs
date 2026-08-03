@@ -90,13 +90,13 @@ pub fn views_and_math(
     match view_mode {
         ViewMode::TwoD => sized(ui, views_h, draw_scope),
         ViewMode::ThreeD => sized(ui, views_h, |ui| {
-            render3d::viewport(ui, stage, stage_ctl, accent)
+            render3d::viewport(ui, stage, stage_ctl, data.colormap, accent)
         }),
         ViewMode::Both => {
             ui.columns(2, |cols| {
                 sized(&mut cols[0], views_h, draw_scope);
                 sized(&mut cols[1], views_h, |ui| {
-                    render3d::viewport(ui, stage, stage_ctl, accent)
+                    render3d::viewport(ui, stage, stage_ctl, data.colormap, accent)
                 });
             });
         }

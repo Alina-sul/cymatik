@@ -130,3 +130,10 @@ fn span(lo: f32, hi: f32, half: f32, steps: usize) -> (usize, usize) {
     // Nudge off the exact upper edge so `hi` at the boundary stays in-range.
     (cell(lo).min(steps - 1), cell(hi - 1e-6).min(steps - 1))
 }
+
+/// The pitch bin a stage height `y` falls into (what a shape centered there
+/// sounds as) — the display-side twin of the `rasterize` row mapping.
+pub fn pitch_bin(y: f32) -> usize {
+    let bins = config::STAGE_PITCH_BINS;
+    (((y + HALF_Y) / (2.0 * HALF_Y) * bins as f32) as usize).min(bins - 1)
+}

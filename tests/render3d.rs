@@ -96,22 +96,34 @@ fn orbit_clamps_pitch_and_zoom_clamps_distance() {
     assert!(near >= 2.0 - 1e-6 && far <= 15.0 + 1e-6);
 }
 
+/// The stage frame built in an arbitrary accent color.
+fn stage_mesh() -> Vec<mesh::Vertex> {
+    let mut v = Vec::new();
+    mesh::push_stage_lines(&mut v, [0.9, 0.4, 0.8]);
+    v
+}
+
 #[test]
 fn stage_mesh_is_a_line_list_inside_the_box() {
-    let v = mesh::stage_lines();
-    // Line list: an even vertex count, and at least the 12 box edges.
+    let v = stage_mesh();
+    // Line list: an even vertex count matching the declared capacity constant.
     assert_eq!(v.len() % 2, 0);
-    assert!(v.len() >= 24);
+    assert_eq!(v.len(), mesh::STAGE_VERTICES);
     for vert in &v {
         let [x, y, z] = vert.pos;
         assert!(x.abs() <= HALF_X && y.abs() <= HALF_Y && z.abs() <= HALF_Z);
-        assert!(vert.shade > 0.0 && vert.shade <= 1.0);
+        // Accent carried through; alpha distinguishes edges from the dim grid.
+        assert_eq!(vert.color[..3], [0.9, 0.4, 0.8]);
+        assert!(vert.color[3] > 0.0 && vert.color[3] <= 1.0);
     }
+    // Both alpha tiers are present (bright edges + dim grid).
+    let alphas: Vec<f32> = v.iter().map(|vert| vert.color[3]).collect();
+    assert!(alphas.contains(&1.0) && alphas.iter().any(|&a| a < 1.0));
 }
 
 #[test]
 fn stage_mesh_contains_all_box_corners() {
-    let v = mesh::stage_lines();
+    let v = stage_mesh();
     for sx in [-HALF_X, HALF_X] {
         for sy in [-HALF_Y, HALF_Y] {
             for sz in [-HALF_Z, HALF_Z] {
@@ -122,6 +134,16 @@ fn stage_mesh_contains_all_box_corners() {
             }
         }
     }
+}
+
+#[test]
+fn pitch_bin_spans_the_stage_height() {
+    use cymatik::gui::visuals::render3d::scene::pitch_bin;
+    assert_eq!(pitch_bin(-HALF_Y), 0);
+    assert_eq!(pitch_bin(HALF_Y), config::STAGE_PITCH_BINS - 1);
+    assert_eq!(pitch_bin(0.0), config::STAGE_PITCH_BINS / 2);
+    // Bins increase monotonically with height.
+    assert!(pitch_bin(-0.5) < pitch_bin(0.5));
 }
 
 // --- Ray picking (Phase B1) ---
