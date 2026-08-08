@@ -156,6 +156,13 @@ pub const STAGE_LOOP_MAX_S: f32 = 8.0;
 /// voices lands well below clipping (headroom for chords/clusters).
 pub const STAGE_GAIN: f32 = 0.25;
 
+// --- Form families ---
+
+/// Base weight of a sphere's overtones (harmonics above the fundamental).
+/// Low so an orb stays a pure, round tone even at full roughness; box and
+/// pyramid weights are structural (odd-only / all) and need no constant.
+pub const SPHERE_OVERTONE_WEIGHT: f32 = 0.3;
+
 // --- Master ---
 
 /// Default master output level (0–1).

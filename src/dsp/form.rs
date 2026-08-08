@@ -1,11 +1,12 @@
-//! Form → sound: a shape's outline generates its waveform.
+//! Form → sound: a shape's solid form generates its waveform.
 //!
-//! Phase E's through-line is *the shape is the sound*. `roughness` (0…1) is the
-//! smooth↔jagged control: it shapes one cycle of the wave — a **round, smooth**
-//! form (0) sounds as a pure sine; a **jagged, spiky** form (1) grows harmonics
-//! toward a bright saw. The same table drives both the oscillator (the tone)
-//! and the shape's on-stage silhouette (its look), so form and sound can't
-//! disagree.
+//! The through-line is *the shape is the sound*. A shape's [`Primitive`]
+//! (sphere/box/pyramid) is its **timbre family** — which harmonics exist —
+//! and `roughness` (0…1) is the smooth↔jagged texture on top: a **round,
+//! smooth** form (0) damps the overtones; a **jagged, spiky** form (1) tilts
+//! them bright. The same partials drive both the oscillator (the tone) and
+//! the ripples on the shape's drawn shell (its look), so form and sound
+//! can't disagree.
 
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
@@ -15,6 +16,41 @@ use crate::dsp::voice::VoiceParams;
 
 /// Harmonics summed to build the wave; enough for an audibly bright top.
 const HARMONICS: usize = 16;
+
+/// A shape's starting solid — and its base **timbre family**. The primitive
+/// decides *which* harmonics exist; `roughness` then tilts their strengths.
+/// Look and sound can't disagree: the same family gates the audio wavetable
+/// and the surface ripples drawn on the shell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Primitive {
+    /// Pure / round: fundamental-heavy (overtones damped).
+    #[default]
+    Sphere,
+    /// Hollow: odd harmonics only (the square family).
+    Box,
+    /// Bright: all harmonics (the saw family).
+    Pyramid,
+}
+
+/// Base weight of harmonic `k` (1 = fundamental) in a primitive's family —
+/// multiplied with the [`partial_amp`] roughness tilt. The fundamental is
+/// always 1, so every primitive at one partial is a pure sine.
+pub fn harmonic_family_weight(primitive: Primitive, k: usize) -> f32 {
+    if k == 1 {
+        return 1.0;
+    }
+    match primitive {
+        Primitive::Sphere => config::SPHERE_OVERTONE_WEIGHT,
+        Primitive::Box => {
+            if k % 2 == 1 {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Primitive::Pyramid => 1.0,
+    }
+}
 
 /// The most partials a shape's depth can stack (one "wave-line" per partial) —
 /// a deep shape is dense with harmonics.
@@ -34,9 +70,15 @@ pub fn partial_amp(roughness: f32, k: usize) -> f32 {
     1.0 / (k as f32).powf(2.0 - roughness.clamp(0.0, 1.0))
 }
 
-/// Builds one cycle by summing `partials` harmonics at the `roughness` tilt,
-/// normalized to `[-1, 1]`. 1 partial = a pure sine; more = richer.
-pub fn wavetable_from_form(roughness: f32, partials: usize) -> [f32; config::WAVETABLE_LEN] {
+/// Builds one cycle by summing the `primitive`'s family harmonics — up to
+/// `partials` of them, at the `roughness` tilt — normalized to `[-1, 1]`.
+/// 1 partial = a pure sine for every primitive; more = richer, in the
+/// family's character (sphere pure, box hollow, pyramid bright).
+pub fn wavetable_from_form(
+    primitive: Primitive,
+    roughness: f32,
+    partials: usize,
+) -> [f32; config::WAVETABLE_LEN] {
     let k_max = partials.clamp(1, HARMONICS);
     let mut table = [0.0f32; config::WAVETABLE_LEN];
     let mut peak = 1e-6f32;
@@ -44,7 +86,9 @@ pub fn wavetable_from_form(roughness: f32, partials: usize) -> [f32; config::WAV
         let phase = i as f32 / config::WAVETABLE_LEN as f32;
         let mut v = 0.0;
         for k in 1..=k_max {
-            v += partial_amp(roughness, k) * (std::f32::consts::TAU * k as f32 * phase).sin();
+            v += harmonic_family_weight(primitive, k)
+                * partial_amp(roughness, k)
+                * (std::f32::consts::TAU * k as f32 * phase).sin();
         }
         *sample = v;
         peak = peak.max(v.abs());
@@ -77,12 +121,15 @@ impl From<&VoiceParams> for ToneShaping {
     }
 }
 
-/// Per-partial amplitudes **after the shape's tone shaping**, for drawing each
-/// harmonic as its own wave-line: partial `k` = its amplitude times the filter's
-/// magnitude at `k·freq_hz`, so closing the filter visibly shrinks the upper
-/// lines. **Drive** brightens the tilt (it adds upper harmonics), so a driven
-/// form grows its higher lines. Slots past `partials` are zero.
+/// Per-partial amplitudes **after the shape's tone shaping**, for displacing
+/// the shell's surface: partial `k` = its family-weighted amplitude times the
+/// filter's magnitude at `k·freq_hz`, so closing the filter visibly smooths
+/// the surface. **Drive** brightens the tilt (it adds upper harmonics), so a
+/// driven form grows its higher ripples. A box's even slots are zero (its
+/// family has none), so its shell ripples only at odd orders. Slots past
+/// `partials` are zero.
 pub fn filtered_partials(
+    primitive: Primitive,
     roughness: f32,
     partials: usize,
     tone: ToneShaping,
@@ -101,7 +148,9 @@ pub fn filtered_partials(
         .take(partials.clamp(1, MAX_FORM_PARTIALS))
     {
         let harmonic = k + 1;
-        *amp = partial_amp(tilt, harmonic) * filter.magnitude(freq_hz * harmonic as f32);
+        *amp = harmonic_family_weight(primitive, harmonic)
+            * partial_amp(tilt, harmonic)
+            * filter.magnitude(freq_hz * harmonic as f32);
     }
     amps
 }

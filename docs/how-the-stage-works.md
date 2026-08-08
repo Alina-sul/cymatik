@@ -19,12 +19,20 @@ how it sounds:
 | --- | --- | --- |
 | **Y** | up / down | **Pitch.** Higher = higher note. The box spans four octaves (C2 at the floor to B5 at the ceiling), snapped to semitones — real notes, not arbitrary frequencies. |
 | **X** | left / right (the long axis) | **Time.** The playhead plane sweeps from one end to the other and wraps around — one sweep is one loop. A shape's *horizontal position* is *when* it plays; its *length* is *how long*. |
-| **Z** | front / back | Depth on the stage (position). |
+| **Z** | front / back | **Richness.** A shape's *depth* is how many harmonics it stacks: a thin shape is a single pure tone, a deep one is dense with overtones. |
 
-The shape's **tone comes from its form**: the **Roughness** control (in the
-right panel when a shape is selected) shapes its outline — a smooth, round form
-sings as a pure sine; a jagged, spiky one grows harmonics toward a bright, harsh
-tone. The waveform you see traced on the shape *is* the wave you hear.
+The shape's **tone comes from its form**, in two layers. Its **primitive** —
+**● orb**, **■ box**, or **▲ pyramid**, chosen when you place it (and
+changeable in the Form group) — is its base character: an orb sings pure and
+round, a box sounds hollow (odd harmonics only, like a clarinet), a pyramid
+sounds bright and buzzy (all harmonics, like a saw). On top of that, the
+**Roughness** slider textures it — smooth = mellow, jagged = harsh.
+
+And you *see* all of it: each shape is drawn as its primitive's wireframe
+surface, **rippled by its own sound**. Every harmonic ripples the surface at
+its own rate — more depth means a busier surface, closing the filter smooths
+it, drive sharpens the ripples into hard edges, and the envelope shapes them
+along the shape's length. The surface you see moving *is* the sound you hear.
 
 So one shape reads as a sentence: *"play **this note** (height), starting
 **here** and lasting **this long** (position and length), with **this tone**
@@ -66,13 +74,15 @@ shapes themselves.
 
 In the toolbar above the stage:
 
-- **`+ bar`** — place a new bar (up to 16 shapes).
+- **`+ ● orb` / `+ ■ box` / `+ ▲ pyramid`** — place a new shape (up to 16),
+  each with its primitive's base tone: pure / hollow / bright.
 - **`loop`** — seconds per sweep (0.5–8 s). Shorter = faster rhythm.
 - **`level`** — the stage's volume in the overall mix.
 - **`clear`** — remove every shape.
-- With a shape selected: **length / height / depth** fields, a **vol** field and
-  **mute** (silence one shape without deleting it — it stays faintly drawn),
-  **duplicate**, and **delete**.
+- With a shape selected: **mute** (silence one shape without deleting it — it
+  stays faintly drawn), **duplicate**, and **delete**. Its size and sound live
+  in the right panel; the box outline around the selected shape shows the
+  bounds ⌥-drag resizes.
 
 **Select a shape → the whole right panel edits it.** Click a bar and the entire
 sound panel — **Oscillator, Filter, Envelope, Effects, …** — switches to editing
@@ -82,7 +92,7 @@ live keyboard voice. Same controls you use for the synth, now shaping the block.
 
 **Sketch a melody by playing.** Toggle **`✎ sketch`** in the stage toolbar, then
 play the keyboard (computer keys or the on-screen piano): each note you play
-drops a shape at that pitch, where the playhead is. Play a phrase and it writes
+drops a small pure orb at that pitch, where the playhead is. Play a phrase and it writes
 itself onto the stage as a row of sounding shapes. Toggle it off and the
 keyboard just plays the live voice.
 

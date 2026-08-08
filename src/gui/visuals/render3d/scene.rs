@@ -5,7 +5,7 @@
 use super::camera::{Ray, Vec3};
 use super::mesh::{HALF_X, HALF_Y, HALF_Z};
 use crate::dsp::config;
-use crate::dsp::form::{partials_for_depth, wavetable_from_form};
+use crate::dsp::form::{Primitive, partials_for_depth, wavetable_from_form};
 use crate::dsp::osc::Waveform;
 use crate::dsp::stage::{ShapeVoice, StageSnapshot, bin_freq};
 use crate::dsp::voice::VoiceParams;
@@ -35,6 +35,9 @@ pub const HALF_RANGE: (f32, f32) = (0.02, 1.0);
 pub struct Shape {
     pub center: Vec3,
     pub half: Vec3,
+    /// The starting solid — the shape's base timbre family (sphere = pure,
+    /// box = hollow, pyramid = bright). Kept in sync with `voice.wavetable`.
+    pub primitive: Primitive,
     /// When true the shape is skipped (silent) but still drawn.
     pub muted: bool,
     /// Smooth (0) → jagged (1). Generates the shape's waveform (its silhouette)
@@ -51,12 +54,13 @@ pub struct Shape {
 
 impl Shape {
     /// A shape at `center` with half-extents `half`, a default (smooth) voice,
-    /// unmuted. Its waveform comes from its `roughness` (spectral tilt) and its
-    /// depth (how many partials — "wave-lines" — it stacks).
-    pub fn new(center: Vec3, half: Vec3) -> Self {
+    /// unmuted. Its waveform comes from its `primitive` (timbre family), its
+    /// `roughness` (spectral tilt), and its depth (how many partials it stacks).
+    pub fn new(primitive: Primitive, center: Vec3, half: Vec3) -> Self {
         let mut shape = Self {
             center,
             half,
+            primitive,
             muted: false,
             roughness: 0.0,
             lfo_phase: 0.0,
@@ -74,16 +78,23 @@ impl Shape {
         partials_for_depth(self.half.z / HALF_Z)
     }
 
-    /// Regenerates the waveform from the current roughness + depth. Call after
-    /// either changes (the panel roughness slider, or resizing the depth).
+    /// Regenerates the waveform from the current primitive + roughness + depth.
+    /// Call after any of them changes (the panel form controls, or resizing
+    /// the depth).
     pub fn refresh_wave(&mut self) {
-        self.voice.wavetable = wavetable_from_form(self.roughness, self.partials());
+        self.voice.wavetable = wavetable_from_form(self.primitive, self.roughness, self.partials());
         self.voice.waveform = Waveform::Wavetable;
     }
 
     /// Sets the roughness (spectral tilt) and regenerates the waveform.
     pub fn set_roughness(&mut self, roughness: f32) {
         self.roughness = roughness.clamp(0.0, 1.0);
+        self.refresh_wave();
+    }
+
+    /// Sets the primitive (timbre family) and regenerates the waveform.
+    pub fn set_primitive(&mut self, primitive: Primitive) {
+        self.primitive = primitive;
         self.refresh_wave();
     }
 
@@ -132,19 +143,21 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// Adds a bar and selects it. No-op at the `MAX_SHAPES` cap.
+    /// Adds a `primitive` shape and selects it. No-op at the `MAX_SHAPES` cap.
     ///
-    /// New bars stagger across the loop (four time slots) while stepping up in
-    /// pitch, so repeated adds land as a visible, audible arpeggio rather than
-    /// an overlapping stack. They start centered in depth at [`DEFAULT_HALF`]'s
-    /// thickness — a handful of partials; ⇧⌥-drag deeper to stack more.
-    pub fn add_bar(&mut self) {
+    /// New shapes stagger across the loop (four time slots) while stepping up
+    /// in pitch, so repeated adds land as a visible, audible arpeggio rather
+    /// than an overlapping stack. They start centered in depth at
+    /// [`DEFAULT_HALF`]'s thickness — a handful of partials; ⇧⌥-drag deeper to
+    /// stack more.
+    pub fn add_bar(&mut self, primitive: Primitive) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
         }
         let i = self.shapes.len() as f32;
         let slot = (self.shapes.len() % 4) as f32;
         let mut shape = Shape::new(
+            primitive,
             Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
             DEFAULT_HALF,
         );
@@ -153,8 +166,9 @@ impl Scene {
     }
 
     /// Places a shape for a played MIDI note (sketch mode): pitch → height, the
-    /// loop `playhead` (`[0, 1)`) → its X position, a short note length. Selects
-    /// it. No-op at the `MAX_SHAPES` cap; out-of-range notes clamp to the edges.
+    /// loop `playhead` (`[0, 1)`) → its X position, a short note length — a
+    /// thin, pure orb. Selects it. No-op at the `MAX_SHAPES` cap; out-of-range
+    /// notes clamp to the edges.
     pub fn add_note_shape(&mut self, midi: u8, playhead: f32) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
@@ -163,7 +177,7 @@ impl Scene {
             .min(config::STAGE_PITCH_BINS - 1);
         let y = -HALF_Y + (bin as f32 + 0.5) * 2.0 * HALF_Y / config::STAGE_PITCH_BINS as f32;
         let x = -HALF_X + playhead.clamp(0.0, 1.0) * 2.0 * HALF_X;
-        let mut shape = Shape::new(Vec3::new(x, y, 0.0), NOTE_HALF);
+        let mut shape = Shape::new(Primitive::Sphere, Vec3::new(x, y, 0.0), NOTE_HALF);
         shape.clamp_to_stage();
         self.push_selected(shape);
     }

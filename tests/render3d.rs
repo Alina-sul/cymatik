@@ -3,6 +3,7 @@
 //! GPU side isn't exercised here — only the pure math beneath it.
 
 use cymatik::dsp::config;
+use cymatik::dsp::form::Primitive;
 use cymatik::dsp::osc::Waveform;
 use cymatik::dsp::stage::{StageSnapshot, bin_freq};
 use cymatik::gui::visuals::render3d::camera::{Mat4, OrbitCamera, Ray, Vec3};
@@ -219,7 +220,7 @@ fn hit_axis_plane_finds_the_crossing() {
 fn add_bar_selects_and_caps_at_max_shapes() {
     let mut scene = Scene::default();
     for i in 0..MAX_SHAPES + 3 {
-        scene.add_bar();
+        scene.add_bar(Primitive::Sphere);
         if i < MAX_SHAPES {
             assert_eq!(scene.selected, Some(i));
         }
@@ -231,7 +232,7 @@ fn add_bar_selects_and_caps_at_max_shapes() {
 fn added_bars_lie_inside_the_stage() {
     let mut scene = Scene::default();
     for _ in 0..MAX_SHAPES {
-        scene.add_bar();
+        scene.add_bar(Primitive::Sphere);
     }
     for s in &scene.shapes {
         assert!(s.center.x.abs() + s.half.x <= HALF_X + 1e-5);
@@ -243,8 +244,8 @@ fn added_bars_lie_inside_the_stage() {
 #[test]
 fn delete_selected_removes_and_clears_selection() {
     let mut scene = Scene::default();
-    scene.add_bar();
-    scene.add_bar();
+    scene.add_bar(Primitive::Sphere);
+    scene.add_bar(Primitive::Sphere);
     scene.selected = Some(0);
     scene.delete_selected();
     assert_eq!(scene.shapes.len(), 1);
@@ -258,12 +259,16 @@ fn delete_selected_removes_and_clears_selection() {
 fn pick_returns_the_nearest_hit_shape() {
     let mut scene = Scene::default();
     let half = Vec3::new(0.2, 0.2, 0.2);
-    scene
-        .shapes
-        .push(Shape::new(Vec3::new(1.0, 0.0, 0.0), half)); // far
-    scene
-        .shapes
-        .push(Shape::new(Vec3::new(-1.0, 0.0, 0.0), half)); // near
+    scene.shapes.push(Shape::new(
+        Primitive::Sphere,
+        Vec3::new(1.0, 0.0, 0.0),
+        half,
+    )); // far
+    scene.shapes.push(Shape::new(
+        Primitive::Sphere,
+        Vec3::new(-1.0, 0.0, 0.0),
+        half,
+    )); // near
     let ray = Ray {
         origin: Vec3::new(-5.0, 0.0, 0.0),
         dir: Vec3::new(1.0, 0.0, 0.0),
@@ -279,12 +284,20 @@ fn pick_returns_the_nearest_hit_shape() {
 
 #[test]
 fn clamp_to_stage_pulls_shapes_back_inside() {
-    let mut s = Shape::new(Vec3::new(10.0, -10.0, 0.0), Vec3::new(0.4, 0.2, 0.2));
+    let mut s = Shape::new(
+        Primitive::Sphere,
+        Vec3::new(10.0, -10.0, 0.0),
+        Vec3::new(0.4, 0.2, 0.2),
+    );
     s.clamp_to_stage();
     assert!((s.center.x - (HALF_X - 0.4)).abs() < 1e-5);
     assert!((s.center.y - (-HALF_Y + 0.2)).abs() < 1e-5);
     // Oversized halves clamp to the stage's own extents.
-    let mut big = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(99.0, 99.0, 99.0));
+    let mut big = Shape::new(
+        Primitive::Sphere,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(99.0, 99.0, 99.0),
+    );
     big.clamp_to_stage();
     assert!(big.half.x <= HALF_X && big.half.y <= HALF_Y && big.half.z <= HALF_Z);
 }
@@ -304,6 +317,7 @@ fn a_shape_becomes_one_present_voice_at_its_pitch() {
     use cymatik::gui::visuals::render3d::scene::pitch_bin;
     let mut scene = Scene::default();
     scene.shapes.push(Shape::new(
+        Primitive::Sphere,
         Vec3::new(0.0, 0.0, 0.0),
         Vec3::new(0.4, 0.12, 0.12),
     ));
@@ -321,6 +335,7 @@ fn shape_x_extent_becomes_the_voice_time_span() {
     let mut scene = Scene::default();
     // A bar on the left half of the stage.
     scene.shapes.push(Shape::new(
+        Primitive::Sphere,
         Vec3::new(-HALF_X * 0.5, 0.0, 0.0),
         Vec3::new(HALF_X * 0.25, 0.12, 0.12),
     ));
@@ -336,11 +351,13 @@ fn shape_x_extent_becomes_the_voice_time_span() {
 fn a_higher_bar_lands_at_a_higher_pitch() {
     let mut low = Scene::default();
     low.shapes.push(Shape::new(
+        Primitive::Sphere,
         Vec3::new(0.0, -0.5, 0.0),
         Vec3::new(0.3, 0.1, 0.1),
     ));
     let mut high = Scene::default();
     high.shapes.push(Shape::new(
+        Primitive::Sphere,
         Vec3::new(0.0, 0.5, 0.0),
         Vec3::new(0.3, 0.1, 0.1),
     ));
@@ -374,6 +391,7 @@ fn selection_mesh_stays_inside_its_box_at_soft_alpha() {
 fn muted_shape_leaves_its_slot_absent() {
     let mut scene = Scene::default();
     scene.shapes.push(Shape::new(
+        Primitive::Sphere,
         Vec3::new(0.0, 0.0, 0.0),
         Vec3::new(0.4, 0.12, 0.12),
     ));
@@ -388,8 +406,8 @@ fn muted_shape_leaves_its_slot_absent() {
 #[test]
 fn clear_removes_everything() {
     let mut scene = Scene::default();
-    scene.add_bar();
-    scene.add_bar();
+    scene.add_bar(Primitive::Sphere);
+    scene.add_bar(Primitive::Sphere);
     scene.clear();
     assert!(scene.shapes.is_empty());
     assert_eq!(scene.selected, None);
@@ -398,7 +416,7 @@ fn clear_removes_everything() {
 #[test]
 fn duplicate_copies_the_selection_and_selects_the_copy() {
     let mut scene = Scene::default();
-    scene.add_bar();
+    scene.add_bar(Primitive::Sphere);
     scene.shapes[0].voice.master = 0.3;
     scene.duplicate_selected();
     assert_eq!(scene.shapes.len(), 2);
@@ -419,7 +437,7 @@ fn duplicate_copies_the_selection_and_selects_the_copy() {
 fn a_new_shape_is_a_smooth_wavetable_voice() {
     let scene = {
         let mut s = Scene::default();
-        s.add_bar();
+        s.add_bar(Primitive::Sphere);
         s
     };
     // Its tone is its form: the oscillator reads the generated wavetable.
@@ -429,7 +447,11 @@ fn a_new_shape_is_a_smooth_wavetable_voice() {
 
 #[test]
 fn roughness_reshapes_the_wave_and_flows_into_the_snapshot() {
-    let mut shape = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.1));
+    let mut shape = Shape::new(
+        Primitive::Pyramid,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.4, 0.1, 0.1),
+    );
     let smooth = shape.voice.wavetable;
     shape.set_roughness(1.0);
     let rough = shape.voice.wavetable;
@@ -450,7 +472,11 @@ fn roughness_reshapes_the_wave_and_flows_into_the_snapshot() {
 
 #[test]
 fn resizing_length_stretches_the_envelope_with_it() {
-    let mut shape = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.1));
+    let mut shape = Shape::new(
+        Primitive::Sphere,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.4, 0.1, 0.1),
+    );
     shape.voice.adsr.attack = 0.1;
     shape.voice.adsr.decay = 0.2;
     shape.voice.adsr.release = 0.4;
@@ -466,10 +492,14 @@ fn resizing_length_stretches_the_envelope_with_it() {
     // The sustain *level* is untouched by geometry.
     assert_eq!(
         shape.voice.adsr.sustain,
-        Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.1))
-            .voice
-            .adsr
-            .sustain
+        Shape::new(
+            Primitive::Sphere,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(0.4, 0.1, 0.1)
+        )
+        .voice
+        .adsr
+        .sustain
     );
 }
 
@@ -508,9 +538,17 @@ fn add_note_shape_maps_playhead_to_x_and_selects() {
 fn depth_sets_the_partial_count_and_reshapes_the_wave() {
     use cymatik::dsp::form::MAX_FORM_PARTIALS;
     // A shallow shape is a single partial (pure); a deep one stacks several.
-    let mut thin = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.02));
+    let mut thin = Shape::new(
+        Primitive::Pyramid,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.4, 0.1, 0.02),
+    );
     thin.set_roughness(1.0);
-    let mut deep = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, HALF_Z));
+    let mut deep = Shape::new(
+        Primitive::Pyramid,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.4, 0.1, HALF_Z),
+    );
     deep.set_roughness(1.0);
     assert_eq!(thin.partials(), 1);
     assert_eq!(deep.partials(), MAX_FORM_PARTIALS);
@@ -540,11 +578,175 @@ fn drive_brightens_the_form_partials() {
             cutoff_hz: 20_000.0,
             ..Default::default()
         };
-        let a = filtered_partials(0.2, MAX_FORM_PARTIALS, (&v).into(), 220.0, 48_000.0);
+        let a = filtered_partials(
+            Primitive::Pyramid,
+            0.2,
+            MAX_FORM_PARTIALS,
+            (&v).into(),
+            220.0,
+            48_000.0,
+        );
         a[MAX_FORM_PARTIALS - 1] / a[0]
     };
     assert!(
         ratio(0.9) > ratio(0.0) * 1.3,
         "drive did not brighten the partials"
+    );
+}
+
+// --- Displaced primitive shells (Phase F) ---
+
+/// A worst-case surface motion: amplitudes far past 1 (exercising the ripple
+/// clamp), full drive, no breathing.
+fn worst_case_shell(primitive: Primitive, center: Vec3, half: Vec3) -> Vec<mesh::Vertex> {
+    let amps = [5.0f32; 12];
+    let hull = [1.0f32; 8];
+    let mut v = Vec::new();
+    mesh::push_primitive_shell(
+        &mut v,
+        primitive,
+        center,
+        half,
+        &mesh::SurfaceMotion {
+            amps: &amps,
+            count: amps.len(),
+            hull: &hull,
+            cycle_scale: 1.0,
+            breath: 1.0,
+            drive: 1.0,
+        },
+        [1.0, 1.0, 1.0, 1.0],
+    );
+    v
+}
+
+#[test]
+fn shell_mesh_stays_inside_the_box() {
+    // Even under extreme ripples the shell must stay inside the AABB, so
+    // picking and clamp_to_stage stay honest.
+    let center = Vec3::new(0.3, -0.2, 0.1);
+    let half = Vec3::new(0.5, 0.3, 0.4);
+    for primitive in [Primitive::Sphere, Primitive::Box, Primitive::Pyramid] {
+        for vert in worst_case_shell(primitive, center, half) {
+            let [x, y, z] = vert.pos;
+            assert!(
+                (x - center.x).abs() <= half.x + 1e-4
+                    && (y - center.y).abs() <= half.y + 1e-4
+                    && (z - center.z).abs() <= half.z + 1e-4,
+                "{primitive:?} shell vertex ({x}, {y}, {z}) escapes the box"
+            );
+        }
+    }
+}
+
+#[test]
+fn shell_mesh_is_an_even_line_list_matching_its_constant() {
+    let center = Vec3::new(0.0, 0.0, 0.0);
+    let half = Vec3::new(0.5, 0.3, 0.4);
+    for (primitive, expected) in [
+        (Primitive::Sphere, mesh::SPHERE_SHELL_VERTICES),
+        (Primitive::Box, mesh::BOX_SHELL_VERTICES),
+        (Primitive::Pyramid, mesh::PYRAMID_SHELL_VERTICES),
+    ] {
+        let v = worst_case_shell(primitive, center, half);
+        assert_eq!(v.len() % 2, 0, "{primitive:?} shell is not a line list");
+        assert_eq!(v.len(), expected, "{primitive:?} shell size drifted");
+        assert!(v.len() <= mesh::SHELL_VERTICES_MAX);
+    }
+}
+
+#[test]
+fn closing_the_filter_smooths_the_shell() {
+    use cymatik::dsp::filter::FilterType;
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, filtered_partials};
+    use cymatik::dsp::voice::VoiceParams;
+    let center = Vec3::new(0.0, 0.0, 0.0);
+    let half = Vec3::new(0.5, 0.3, 0.4);
+    let hull = [1.0f32; 8];
+    // The shell's max deviation from its rest surface, at a given cutoff.
+    let deviation = |cutoff_hz: f32| {
+        let v = VoiceParams {
+            filter_type: FilterType::Low,
+            cutoff_hz,
+            ..Default::default()
+        };
+        let amps = filtered_partials(
+            Primitive::Pyramid,
+            1.0,
+            MAX_FORM_PARTIALS,
+            (&v).into(),
+            220.0,
+            48_000.0,
+        );
+        let motion = |amps: &[f32]| {
+            let mut out = Vec::new();
+            mesh::push_primitive_shell(
+                &mut out,
+                Primitive::Pyramid,
+                center,
+                half,
+                &mesh::SurfaceMotion {
+                    amps,
+                    count: MAX_FORM_PARTIALS,
+                    hull: &hull,
+                    cycle_scale: 1.0,
+                    breath: 1.0,
+                    drive: 0.0,
+                },
+                [1.0; 4],
+            );
+            out
+        };
+        let rest = motion(&[0.0; MAX_FORM_PARTIALS]);
+        motion(&amps)
+            .iter()
+            .zip(&rest)
+            .map(|(a, b)| {
+                (a.pos[0] - b.pos[0])
+                    .abs()
+                    .max((a.pos[1] - b.pos[1]).abs())
+                    .max((a.pos[2] - b.pos[2]).abs())
+            })
+            .fold(0.0f32, f32::max)
+    };
+    // A filter closed well below the fundamental flattens the ripples; an
+    // open one leaves them large.
+    assert!(
+        deviation(18_000.0) > deviation(60.0) * 3.0,
+        "closing the filter did not smooth the shell"
+    );
+}
+
+#[test]
+fn add_bar_sets_the_primitive_and_its_wavetable() {
+    use cymatik::dsp::form::wavetable_from_form;
+    let mut scene = Scene::default();
+    scene.add_bar(Primitive::Box);
+    let shape = &scene.shapes[0];
+    assert_eq!(shape.primitive, Primitive::Box);
+    assert_eq!(
+        shape.voice.wavetable,
+        wavetable_from_form(Primitive::Box, shape.roughness, shape.partials())
+    );
+}
+
+#[test]
+fn refresh_wave_restores_the_form_after_a_voice_reset() {
+    use cymatik::dsp::form::wavetable_from_form;
+    use cymatik::dsp::voice::VoiceParams;
+    // The panel's "Reset controls" wipes the voice (waveform back to sine);
+    // refresh_wave must rebuild the form's wavetable so look and sound agree.
+    let mut shape = Shape::new(
+        Primitive::Box,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.4, 0.1, 0.1),
+    );
+    shape.set_roughness(0.8);
+    shape.voice = VoiceParams::default();
+    shape.refresh_wave();
+    assert_eq!(shape.voice.waveform, Waveform::Wavetable);
+    assert_eq!(
+        shape.voice.wavetable,
+        wavetable_from_form(Primitive::Box, 0.8, shape.partials())
     );
 }

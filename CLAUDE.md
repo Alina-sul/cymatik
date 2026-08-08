@@ -157,5 +157,16 @@ moving on.
   jump). **✎ sketch** toggle (stage toolbar): play keyboard → shapes drop at pitch
   (`add_note_shape`). Reference: **`docs/visual-sound-mapping.md`** (every mapping + code
   pointers — edit there first). (PR #20)
-- **Next candidates:** shape-type palette (orb/crystal/spike presets) · per-target LFO
-  refinement · literal loop-time envelope. (see `docs/visual-sound-mapping.md` §Planned.)
+- **Phase F (solid forms) — done.** Each shape starts as a **primitive = its base
+  timbre family** (`dsp/form.rs` `Primitive` + `harmonic_family_weight`): ● orb =
+  pure (overtones damped), ■ box = hollow (odd harmonics), ▲ pyramid = bright (all) —
+  gating both the audio wavetable and the visuals. The wave-line stack is replaced by
+  **displaced wireframe shells** (`mesh.rs` `push_primitive_shell` + `SurfaceMotion`):
+  the primitive's surface rippled along its normals by the filtered partials (order k =
+  harmonic k), enveloped along X, sharpened by drive, breathing with the amp LFO —
+  provably inside the AABB (`RIPPLE_BUDGET`), so picking/resize stay honest. Toolbar =
+  a 3-primitive palette; the Form panel group switches primitive; sketched notes are
+  thin orbs; selection shows the AABB outline (resize bounds) + lattice; "↺ Reset
+  controls" now re-syncs a shape's wavetable (`refresh_wave`).
+- **Next candidates:** literal loop-time envelope · angular ripple lobes · lit solid
+  shells. (see `docs/visual-sound-mapping.md` §Planned.)
