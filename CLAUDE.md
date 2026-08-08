@@ -138,26 +138,24 @@ moving on.
 - **Phase C1 + C2 (controls polish) — done.** C1: top-bar `⯇ controls` toggle hides the
   right column so the visuals fill the window. C2: per-shape `level` + `muted` on `Shape`,
   stage toolbar gains clear / duplicate / per-shape vol + mute. (PR #18)
-- **Phase E (each shape is a Voice) — in progress.** Big rewrite of the stage engine: the
-  amp/timbre grid + oscillator bank (`StageGrid`/`StageBank`) and the C0 stage-wide
-  `StageChain` are **replaced** by a **per-shape voice bank**. Each `Shape` carries a full
-  `VoiceParams`; the GUI ships a `StageSnapshot` (`[ShapeVoice; 16]` = params + loop-time
-  span); the audio `StageVoices` runs one real `Voice` per slot, firing note-on/off as the
-  playhead crosses each shape's X-span. So **length = note duration** (envelope plays over
-  it), **height = pitch**, and the **whole sound panel edits the selected shape's voice**
-  (`right_column` takes `Option<&mut VoiceParams>`; pitch/noise/drone hidden while editing a
-  shape). **⌥-drag** in the viewport resizes a shape (length = duration, height = pitch
-  span), synced with the toolbar size fields. Branch `phase/E1-shape-voices`. Design +
-  memory: `stage-shape-as-voice`.
-- **Phase E form→sound (roughness) — in progress.** `dsp/form.rs`
-  `wavetable_from_form`: a shape's `roughness` (0 smooth → 1 jagged) sets its spectral tilt
-  and its depth the partial count, generating one cycle of its waveform (sine → bright saw);
-  `Shape::set_roughness` / `refresh_wave` regenerate `voice.wavetable`.
-  A "Form" group (Roughness slider) replaces the waveform picker for shapes; the shape's
-  harmonics are traced on its box in the viewport (`mesh::push_harmonic_surface`, one
-  wave-line per partial) so its look = its tone. LFO routing lives in one place
-  (`LfoTarget::modulation`) so the drawn animation matches the audio exactly.
-  **Sketch mode:** a `✎ sketch` toggle in the stage toolbar (`StageView.sketch`); while on,
-  keyboard/piano note-ons place a shape at that pitch via `Scene::add_note_shape`
-  (`process_key_events` returns note-ons again). Branch `phase/E-form-roughness`. Next:
-  shape-type palette (orb/crystal/…).
+- **Phase E (each shape is a Voice) — done.** The stage engine is a **per-shape voice
+  bank**: the amp/timbre grid + oscillator bank and the C0 `StageChain` are gone. Each
+  `Shape` carries a full `VoiceParams`; the GUI ships a `StageSnapshot` (`[ShapeVoice; 16]`
+  = params + loop-time span); the audio `StageVoices` runs one real `Voice` per slot, firing
+  note-on/off as the playhead crosses each shape's X-span. **Length = note duration**
+  (envelope plays over it, length ⇄ envelope coupling), **height = pitch**, and the **whole
+  sound panel edits the selected shape's voice**. ⌥-drag resizes length + pitch-span,
+  ⇧⌥-drag length + depth. (PRs #19, #20)
+- **Phase E form→sound — done.** A shape's tone comes from `dsp/form.rs` and the drawn form
+  *is* that voice rendered (look = sound). **roughness** = spectral tilt (`1/k^(2−r)`,
+  `partial_amp`); **depth** (Z size) = partial count (`partials_for_depth`, 1..
+  `MAX_FORM_PARTIALS`). Each drawn **wave-line = a distinct harmonic** at its **filtered**
+  amplitude (`filtered_partials` via `Biquad::magnitude`); **drive** brightens + **sharpens**
+  (tanh in `mesh::push_harmonic_surface`); **envelope** shapes each line's hull
+  (`envelope_hull`); the **LFO** animates the form by exactly what it modulates in the sound
+  (one shared `LfoTarget::modulation`; per-shape `Shape.lfo_phase` so rate changes don't
+  jump). **✎ sketch** toggle (stage toolbar): play keyboard → shapes drop at pitch
+  (`add_note_shape`). Reference: **`docs/visual-sound-mapping.md`** (every mapping + code
+  pointers — edit there first). (PR #20)
+- **Next candidates:** shape-type palette (orb/crystal/spike presets) · per-target LFO
+  refinement · literal loop-time envelope. (see `docs/visual-sound-mapping.md` §Planned.)
