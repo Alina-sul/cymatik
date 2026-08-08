@@ -540,7 +540,7 @@ fn drive_brightens_the_form_partials() {
             cutoff_hz: 20_000.0,
             ..Default::default()
         };
-        let a = filtered_partials(0.2, MAX_FORM_PARTIALS, &v, 220.0, 48_000.0);
+        let a = filtered_partials(0.2, MAX_FORM_PARTIALS, (&v).into(), 220.0, 48_000.0);
         a[MAX_FORM_PARTIALS - 1] / a[0]
     };
     assert!(

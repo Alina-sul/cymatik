@@ -172,7 +172,7 @@ fn filtered_partials_shrink_above_the_cutoff() {
         cutoff_hz: 440.0,
         ..Default::default()
     };
-    let amps = filtered_partials(1.0, MAX_FORM_PARTIALS, &v, 220.0, SR);
+    let amps = filtered_partials(1.0, MAX_FORM_PARTIALS, (&v).into(), 220.0, SR);
     assert!(
         amps[0] > amps[MAX_FORM_PARTIALS - 1] * 3.0,
         "filter didn't tilt partials"
@@ -180,71 +180,8 @@ fn filtered_partials_shrink_above_the_cutoff() {
 }
 
 #[test]
-fn render_tone_cycle_follows_the_filter() {
-    use cymatik::dsp::filter::FilterType;
-    use cymatik::dsp::form::render_tone_cycle;
-    use cymatik::dsp::voice::VoiceParams;
-    use cymatik::measure::rms;
-    // A rough (bright) wave through a near-closed low-pass loses amplitude vs
-    // a wide-open one — the drawn form tracks the filter, not the raw table.
-    let base = VoiceParams {
-        waveform: cymatik::dsp::osc::Waveform::Wavetable,
-        wavetable: cymatik::dsp::form::wavetable_from_roughness(1.0),
-        filter_type: FilterType::Low,
-        ..Default::default()
-    };
-    let open = render_tone_cycle(
-        &VoiceParams {
-            cutoff_hz: 20_000.0,
-            ..base
-        },
-        220.0,
-        SR,
-    );
-    let closed = render_tone_cycle(
-        &VoiceParams {
-            cutoff_hz: 200.0,
-            ..base
-        },
-        220.0,
-        SR,
-    );
-    assert!(
-        rms(&closed) < rms(&open) * 0.9,
-        "filter did not shape the form"
-    );
-}
-
-#[test]
-fn form_profile_shows_the_envelope_hull() {
-    use cymatik::dsp::form::render_form_profile;
-    use cymatik::dsp::voice::VoiceParams;
-    // A plucky envelope (no sustain, quick release) empties the back half of
-    // the form; a sustained one keeps it full.
-    let second_half_rms = |attack: f32, sustain: f32, release: f32| {
-        let mut v = VoiceParams {
-            waveform: cymatik::dsp::osc::Waveform::Wavetable,
-            wavetable: cymatik::dsp::form::wavetable_from_roughness(0.0),
-            ..Default::default()
-        };
-        v.adsr.attack = attack;
-        v.adsr.decay = 0.1;
-        v.adsr.sustain = sustain;
-        v.adsr.release = release;
-        let p = render_form_profile(&v, 220.0, SR);
-        rms(&p[p.len() / 2..])
-    };
-    let plucky = second_half_rms(0.005, 0.0, 0.05);
-    let sustained = second_half_rms(0.005, 0.9, 0.4);
-    assert!(
-        sustained > plucky * 2.0,
-        "envelope did not shape the form's hull (plucky {plucky}, sustained {sustained})"
-    );
-}
-
-#[test]
-fn lfo_value_oscillates_when_on() {
-    use cymatik::dsp::form::lfo_value;
+fn lfo_sample_is_the_raw_bipolar_wave() {
+    use cymatik::dsp::form::lfo_sample;
     use cymatik::dsp::lfo::LfoTarget;
     use cymatik::dsp::voice::VoiceParams;
     let on = VoiceParams {
@@ -256,15 +193,54 @@ fn lfo_value_oscillates_when_on() {
         lfo_target: LfoTarget::Off,
         ..on
     };
-    // Off → always zero.
-    assert_eq!(lfo_value(&off, 0.3), 0.0);
-    // On → bipolar, peaks at ±depth over a phase cycle.
+    // Off -> always zero.
+    assert_eq!(lfo_sample(&off, 0.3), 0.0);
+    // On -> the unscaled sine: depth is applied by `LfoTarget::modulation`.
     let peak = (0..100)
-        .map(|i| lfo_value(&on, i as f32 / 100.0))
+        .map(|i| lfo_sample(&on, i as f32 / 100.0))
         .fold(0.0f32, |m, v| m.max(v.abs()));
     assert!(
-        (peak - 0.8).abs() < 0.02,
-        "LFO value should peak at depth ({peak})"
+        (peak - 1.0).abs() < 0.02,
+        "sample should peak at 1 ({peak})"
     );
-    assert!(lfo_value(&on, 0.25) > 0.5 && lfo_value(&on, 0.75) < -0.5);
+    assert!(lfo_sample(&on, 0.25) > 0.5 && lfo_sample(&on, 0.75) < -0.5);
+}
+
+#[test]
+fn tremolo_modulation_only_ever_dips() {
+    use cymatik::dsp::lfo::LfoTarget;
+    // The drawn form and the audio share this routing, so a form must never
+    // bulge above its resting size: tremolo rides between (1 - depth) and 1.
+    for i in 0..64 {
+        let lfo = (std::f32::consts::TAU * i as f32 / 64.0).sin();
+        let m = LfoTarget::Amp.modulation(lfo, 1.0);
+        assert!(
+            m.amp_scale <= 1.0 + 1e-6 && m.amp_scale >= -1e-6,
+            "amp_scale {} left [0, 1]",
+            m.amp_scale
+        );
+    }
+    assert!((LfoTarget::Amp.modulation(1.0, 0.8).amp_scale - 1.0).abs() < 1e-6);
+    assert!((LfoTarget::Amp.modulation(-1.0, 0.8).amp_scale - 0.2).abs() < 1e-6);
+}
+
+#[test]
+fn filter_and_pitch_modulation_use_the_configured_ranges() {
+    use cymatik::dsp::config;
+    use cymatik::dsp::lfo::LfoTarget;
+    // At full depth the LFO peak reaches exactly the configured span — the
+    // drawn form and the heard sound both read these constants.
+    let filter = LfoTarget::Filter.modulation(1.0, 1.0);
+    assert!(
+        (filter.cutoff_ratio - 2.0f32.powf(config::LFO_FILTER_OCTAVES)).abs() < 1e-4,
+        "cutoff_ratio {} is not {} octaves",
+        filter.cutoff_ratio,
+        config::LFO_FILTER_OCTAVES
+    );
+    let pitch = LfoTarget::Pitch.modulation(1.0, 1.0);
+    let want = 2.0f32.powf(config::LFO_PITCH_SEMITONES / config::SEMITONES_PER_OCTAVE);
+    assert!((pitch.pitch_ratio - want).abs() < 1e-4);
+    // An untargeted stage is always neutral.
+    assert_eq!(filter.pitch_ratio, 1.0);
+    assert_eq!(pitch.amp_scale, 1.0);
 }

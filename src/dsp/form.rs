@@ -9,10 +9,8 @@
 
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
-use crate::dsp::filter::Biquad;
-use crate::dsp::fx;
+use crate::dsp::filter::{Biquad, FilterType};
 use crate::dsp::lfo::LfoTarget;
-use crate::dsp::osc::Osc;
 use crate::dsp::voice::VoiceParams;
 
 /// Harmonics summed to build the wave; enough for an audibly bright top.
@@ -57,6 +55,28 @@ pub fn wavetable_from_form(roughness: f32, partials: usize) -> [f32; config::WAV
     table
 }
 
+/// The filter + drive settings that shape a form's partials — the slice of a
+/// voice that [`filtered_partials`] reads, so a caller sweeping one field (the
+/// filter LFO) needn't copy a whole `VoiceParams` to do it.
+#[derive(Clone, Copy, Debug)]
+pub struct ToneShaping {
+    pub filter_type: FilterType,
+    pub cutoff_hz: f32,
+    pub resonance: f32,
+    pub drive: f32,
+}
+
+impl From<&VoiceParams> for ToneShaping {
+    fn from(v: &VoiceParams) -> Self {
+        Self {
+            filter_type: v.filter_type,
+            cutoff_hz: v.cutoff_hz,
+            resonance: v.resonance,
+            drive: v.drive,
+        }
+    }
+}
+
 /// Per-partial amplitudes **after the shape's tone shaping**, for drawing each
 /// harmonic as its own wave-line: partial `k` = its amplitude times the filter's
 /// magnitude at `k·freq_hz`, so closing the filter visibly shrinks the upper
@@ -65,15 +85,15 @@ pub fn wavetable_from_form(roughness: f32, partials: usize) -> [f32; config::WAV
 pub fn filtered_partials(
     roughness: f32,
     partials: usize,
-    voice: &VoiceParams,
+    tone: ToneShaping,
     freq_hz: f32,
     sample_rate: f32,
 ) -> [f32; MAX_FORM_PARTIALS] {
     let mut filter = Biquad::new(sample_rate);
-    filter.set(voice.filter_type, voice.cutoff_hz, voice.resonance);
+    filter.set(tone.filter_type, tone.cutoff_hz, tone.resonance);
     // Drive adds harmonics → treat it as strong extra spectral tilt so it
     // clearly brightens/busies the form (capped so the fundamental still leads).
-    let tilt = (roughness + voice.drive * 1.2).clamp(0.0, 1.6);
+    let tilt = (roughness + tone.drive * 1.2).clamp(0.0, 1.6);
     let mut amps = [0.0f32; MAX_FORM_PARTIALS];
     for (k, amp) in amps
         .iter_mut()
@@ -96,40 +116,15 @@ pub fn envelope_hull(voice: &VoiceParams) -> [f32; config::WAVETABLE_LEN] {
     hull
 }
 
-/// The bipolar LFO value (−depth…+depth) at animation `phase` (in turns), or
+/// One raw bipolar LFO sample (`[-1, 1]`) at animation `phase` (in turns), or
 /// `0` when the LFO is off. The caller advances `phase` by `rate·dt` each frame
-/// and applies this to whatever the LFO targets (amplitude, pitch, filter), so
-/// the form animates the way the *sound* actually modulates.
-pub fn lfo_value(voice: &VoiceParams, phase: f32) -> f32 {
+/// and feeds this to [`crate::dsp::lfo::LfoTarget::modulation`], so the form
+/// animates by exactly what the *sound* is modulated by.
+pub fn lfo_sample(voice: &VoiceParams, phase: f32) -> f32 {
     if voice.lfo_target == LfoTarget::Off {
         return 0.0;
     }
-    voice.lfo_depth * (std::f32::consts::TAU * phase).sin()
-}
-
-/// Carrier cycles drawn across a shape's length, under its envelope hull.
-const FORM_CYCLES: f32 = 4.0;
-
-/// The full **form profile** drawn across a shape's length: its tone cycle
-/// (osc → filter → drive) repeated `FORM_CYCLES` times, each point scaled by
-/// the envelope's amplitude hull (attack rises, decay dips to sustain, then a
-/// release fade) — so the outline shows the note over time and *every* voice
-/// stage (tone + envelope) reshapes the form. Values in `[-1, 1]`.
-pub fn render_form_profile(
-    voice: &VoiceParams,
-    freq_hz: f32,
-    sample_rate: f32,
-) -> [f32; config::WAVETABLE_LEN] {
-    let tone = render_tone_cycle(voice, freq_hz, sample_rate);
-    let mut profile = [0.0f32; config::WAVETABLE_LEN];
-    for (i, p) in profile.iter_mut().enumerate() {
-        let f = i as f32 / (config::WAVETABLE_LEN - 1) as f32;
-        // Carrier: sample the tone cycle, wrapping `FORM_CYCLES` times.
-        let phase = (f * FORM_CYCLES).fract();
-        let idx = ((phase * tone.len() as f32) as usize).min(tone.len() - 1);
-        *p = tone[idx] * adsr_hull(&voice.adsr, f);
-    }
-    profile
+    (std::f32::consts::TAU * phase).sin()
 }
 
 /// The envelope's amplitude hull at normalized position `f` (0 = note start,
@@ -154,49 +149,4 @@ fn adsr_hull(a: &AdsrParams, f: f32) -> f32 {
         let into_release = t - a.attack - a.decay - hold;
         a.sustain * (1.0 - into_release / a.release.max(1e-6)) // sustain → 0
     }
-}
-
-/// Renders one steady-state cycle of a voice's **tone** — its wavetable read at
-/// `freq_hz` and run through the same filter and drive the audio thread uses —
-/// so the drawn form matches the *heard* timbre, not the raw oscillator wave.
-/// Amplitude is left natural (a closed filter really does shrink it); the
-/// caller clamps for display. Envelope/LFO are time-domain and not applied.
-pub fn render_tone_cycle(
-    voice: &VoiceParams,
-    freq_hz: f32,
-    sample_rate: f32,
-) -> [f32; config::WAVETABLE_LEN] {
-    let freq = freq_hz.clamp(1.0, sample_rate * 0.45);
-    let mut osc = Osc::new(sample_rate);
-    let mut filter = Biquad::new(sample_rate);
-    filter.set(voice.filter_type, voice.cutoff_hz, voice.resonance);
-
-    let tick = |osc: &mut Osc, filter: &mut Biquad| {
-        let raw = osc.tick_wavetable(freq, &voice.wavetable) * voice.osc_level;
-        fx::drive(filter.process(raw), voice.drive)
-    };
-
-    let period = (sample_rate / freq).round().max(2.0) as usize;
-    // Settle the (stateful) filter over several cycles before capturing.
-    for _ in 0..period * 8 {
-        tick(&mut osc, &mut filter);
-    }
-    // Capture one period, then resample to the display table length.
-    let cycle: Vec<f32> = (0..period).map(|_| tick(&mut osc, &mut filter)).collect();
-    let mut table = [0.0f32; config::WAVETABLE_LEN];
-    for (i, t) in table.iter_mut().enumerate() {
-        let pos = i as f32 / config::WAVETABLE_LEN as f32 * period as f32;
-        let a = pos as usize % period;
-        let b = (a + 1) % period;
-        *t = cycle[a] + (cycle[b] - cycle[a]) * (pos - pos.floor());
-    }
-    table
-}
-
-/// Builds one cycle for a `roughness` (0…1) with the full harmonic set — a
-/// shape at full depth. At 0 it's a pure sine; as roughness rises the upper
-/// harmonics fill in toward a band-limited saw. Thin-shape / depth-limited
-/// forms use [`wavetable_from_form`] with fewer partials.
-pub fn wavetable_from_roughness(roughness: f32) -> [f32; config::WAVETABLE_LEN] {
-    wavetable_from_form(roughness, HARMONICS)
 }

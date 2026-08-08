@@ -150,10 +150,13 @@ moving on.
   span), synced with the toolbar size fields. Branch `phase/E1-shape-voices`. Design +
   memory: `stage-shape-as-voice`.
 - **Phase E form→sound (roughness) — in progress.** `dsp/form.rs`
-  `wavetable_from_roughness`: a shape's `roughness` (0 smooth → 1 jagged) generates one cycle
-  of its waveform (sine → bright saw); `Shape::set_roughness` regenerates `voice.wavetable`.
+  `wavetable_from_form`: a shape's `roughness` (0 smooth → 1 jagged) sets its spectral tilt
+  and its depth the partial count, generating one cycle of its waveform (sine → bright saw);
+  `Shape::set_roughness` / `refresh_wave` regenerate `voice.wavetable`.
   A "Form" group (Roughness slider) replaces the waveform picker for shapes; the shape's
-  wave is traced on its box in the viewport (`mesh::push_wave_lines`) so its look = its tone.
+  harmonics are traced on its box in the viewport (`mesh::push_harmonic_surface`, one
+  wave-line per partial) so its look = its tone. LFO routing lives in one place
+  (`LfoTarget::modulation`) so the drawn animation matches the audio exactly.
   **Sketch mode:** a `✎ sketch` toggle in the stage toolbar (`StageView.sketch`); while on,
   keyboard/piano note-ons place a shape at that pitch via `Scene::add_note_shape`
   (`process_key_events` returns note-ons again). Branch `phase/E-form-roughness`. Next:

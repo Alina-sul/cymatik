@@ -1,11 +1,13 @@
 //! Line-list geometry for the stage viewport: the wireframe stage box + floor
-//! grid, the wireframe edges of placed shapes, and the playhead plane. Since
-//! Phase B3 every vertex carries a full RGBA color (bars are tinted by their
-//! pitch via the color map), so the whole list is rebuilt CPU-side each frame —
-//! a few hundred vertices, far cheaper than a GPU round-trip would save.
+//! grid, the wireframe edges of placed shapes, their harmonic wave-lines, and
+//! the playhead plane. Since Phase B3 every vertex carries a full RGBA color
+//! (bars are tinted by their pitch via the color map), so the whole list is
+//! rebuilt CPU-side each frame — up to a few tens of thousands of vertices with
+//! a full stage of deep shapes, still well inside one frame's budget.
 
 use super::camera::Vec3;
 use crate::dsp::form::MAX_FORM_PARTIALS;
+use crate::dsp::fx;
 use bytemuck::{Pod, Zeroable};
 
 /// Half-extent of the stage along X (time) — the long axis.
@@ -157,7 +159,7 @@ pub fn push_harmonic_surface(
     count: usize,
     hull: &[f32],
     cycle_scale: f32,
-    sharpness: f32,
+    drive: f32,
     color: [f32; 4],
 ) {
     let count = count.clamp(1, amps.len().min(MAX_FORM_PARTIALS));
@@ -168,9 +170,9 @@ pub fn push_harmonic_surface(
         hull[((f * (hull.len() - 1) as f32) as usize).min(hull.len() - 1)]
     };
     // Drive sharpens each wave-line from a round sine toward a hard-edged
-    // square, via a tanh waveshaper whose gain grows with sharpness.
-    let gain = 0.01 + sharpness.clamp(0.0, 1.0) * 9.0;
-    let shape = move |x: f32| (gain * x).tanh() / gain.tanh();
+    // square — the *same* waveshaper the audio runs through, so the line's
+    // sharpness tracks the amount actually heard.
+    let shape = move |x: f32| fx::drive(x, drive.clamp(0.0, 1.0));
     let point = |i: usize, k: usize| -> [f32; 3] {
         let f = i as f32 / (WAVE_SAMPLES - 1) as f32;
         let harmonic = (k + 1) as f32;

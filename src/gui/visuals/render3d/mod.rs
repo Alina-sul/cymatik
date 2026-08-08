@@ -15,7 +15,7 @@ pub mod mesh;
 pub mod scene;
 
 use crate::colormap::ColorMap;
-use crate::dsp::form::{envelope_hull, filtered_partials, lfo_value};
+use crate::dsp::form::{ToneShaping, envelope_hull, filtered_partials, lfo_sample};
 use crate::dsp::lfo::LfoTarget;
 use crate::dsp::stage::bin_freq;
 use crate::params::StageControl;
@@ -65,9 +65,6 @@ pub struct StageView {
     pub playhead: f32,
     /// Sketch mode: while on, playing a note drops a shape at that pitch.
     pub sketch: bool,
-    /// Per-shape LFO animation phase (turns), accumulated by `rate·dt` each
-    /// frame so changing the rate doesn't warp the phase. Parallel to `shapes`.
-    lfo_phase: Vec<f32>,
     /// Wall-clock time (s) at the previous frame, for the LFO `dt`.
     last_time: f32,
     /// The shape drag in progress, if any (`None` while orbiting).
@@ -133,20 +130,15 @@ pub fn viewport(
         .rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
 
     // Advance each shape's LFO phase by rate·dt (continuous across rate
-    // changes), keeping repainting so the animation runs. `dt` is clamped so a
-    // paused/backgrounded frame can't jump the phase.
+    // changes) so the forms animate; the app repaints every frame already.
+    // `dt` is clamped so a paused/backgrounded frame can't jump the phase.
     let time = ui.input(|i| i.time) as f32;
-    ui.ctx().request_repaint();
     let dt = (time - view.last_time).clamp(0.0, 0.1);
     view.last_time = time;
-    view.lfo_phase.resize(view.scene.shapes.len(), 0.0);
-    let mut lfo_vals = Vec::with_capacity(view.scene.shapes.len());
-    for i in 0..view.scene.shapes.len() {
-        let voice = &view.scene.shapes[i].voice;
-        if voice.lfo_target != LfoTarget::Off {
-            view.lfo_phase[i] += voice.lfo_rate * dt;
+    for s in view.scene.shapes.iter_mut() {
+        if s.voice.lfo_target != LfoTarget::Off {
+            s.lfo_phase += s.voice.lfo_rate * dt;
         }
-        lfo_vals.push(lfo_value(&view.scene.shapes[i].voice, view.lfo_phase[i]));
     }
 
     // Rebuild the full line list: frame + grid in the accent, every bar in its
@@ -162,25 +154,23 @@ pub fn viewport(
         // The form IS the shape's voice: one wave-line per partial, each the
         // k-th harmonic at its filtered amplitude, sharpened by drive, shaped
         // by the envelope hull. The LFO animates the form the way it modulates
-        // the sound — amp = amplitude bob, pitch = the humps stretch, filter =
-        // the upper lines swell. The box dims to a faint frame.
+        // the sound — amp = the form dips (tremolo), pitch = the humps stretch,
+        // filter = the upper lines swell. The box dims to a faint frame.
         let alpha = if s.muted { MUTED_ALPHA } else { 1.0 };
         let partials = s.partials();
-        let lfo = lfo_vals[i];
-        let mut modv = s.voice;
-        let mut cycle_scale = 1.0;
-        let mut amp_scale = 1.0;
-        match s.voice.lfo_target {
-            LfoTarget::Amp => amp_scale = (1.0 + 0.6 * lfo).max(0.0),
-            LfoTarget::Pitch => cycle_scale = 2.0f32.powf(lfo * 2.0 / 12.0), // ±2 semitones
-            LfoTarget::Filter => {
-                modv.cutoff_hz = (modv.cutoff_hz * 2.0f32.powf(lfo * 1.5)).clamp(20.0, 20_000.0)
-            }
-            LfoTarget::Off => {}
-        }
-        let mut amps = filtered_partials(s.roughness, partials, &modv, freq, sample_rate);
+        // One shared definition of what the LFO does, so the form animates by
+        // exactly what the voice is modulated by (`LfoTarget::modulation`).
+        let m = s
+            .voice
+            .lfo_target
+            .modulation(lfo_sample(&s.voice, s.lfo_phase), s.voice.lfo_depth);
+        let tone = ToneShaping {
+            cutoff_hz: s.voice.cutoff_hz * m.cutoff_ratio,
+            ..ToneShaping::from(&s.voice)
+        };
+        let mut amps = filtered_partials(s.roughness, partials, tone, freq, sample_rate);
         for a in amps.iter_mut() {
-            *a *= amp_scale;
+            *a *= m.amp_scale;
         }
         let hull = envelope_hull(&s.voice);
         mesh::push_box_lines(
@@ -196,7 +186,7 @@ pub fn viewport(
             &amps,
             partials,
             &hull,
-            cycle_scale,
+            m.pitch_ratio,
             s.voice.drive,
             [c[0], c[1], c[2], alpha],
         );

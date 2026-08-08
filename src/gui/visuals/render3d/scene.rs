@@ -40,6 +40,10 @@ pub struct Shape {
     /// Smooth (0) → jagged (1). Generates the shape's waveform (its silhouette)
     /// and drives how bright/harsh it sounds; kept in sync with `voice.wavetable`.
     pub roughness: f32,
+    /// LFO animation phase (turns) for drawing this form, advanced by `rate·dt`
+    /// each frame. Lives on the shape so it travels with it through
+    /// delete/duplicate instead of desyncing from a parallel array.
+    pub lfo_phase: f32,
     /// The shape's full synth voice. Its `freq_hz` is overwritten from the
     /// shape's height, and its `wavetable` from `roughness`, when built.
     pub voice: VoiceParams,
@@ -55,6 +59,7 @@ impl Shape {
             half,
             muted: false,
             roughness: 0.0,
+            lfo_phase: 0.0,
             voice: VoiceParams {
                 waveform: Waveform::Wavetable,
                 ..VoiceParams::default()
@@ -131,9 +136,8 @@ impl Scene {
     ///
     /// New bars stagger across the loop (four time slots) while stepping up in
     /// pitch, so repeated adds land as a visible, audible arpeggio rather than
-    /// an overlapping stack. They sit toward the **back** (high timbre) so the
-    /// bar's `waveform` is heard immediately; drag it forward to soften toward
-    /// a pure sine.
+    /// an overlapping stack. They start centered in depth at [`DEFAULT_HALF`]'s
+    /// thickness — a handful of partials; ⇧⌥-drag deeper to stack more.
     pub fn add_bar(&mut self) {
         if self.shapes.len() >= MAX_SHAPES {
             return;

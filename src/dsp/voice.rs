@@ -157,14 +157,10 @@ impl Voice {
             self.lfo.tick(p.lfo_rate)
         };
 
-        // Pitch: shift by up to ±LFO_PITCH_SEMITONES at full depth.
-        let pitch_ratio = if p.lfo_target == LfoTarget::Pitch {
-            let semis = lfo * p.lfo_depth * config::LFO_PITCH_SEMITONES;
-            2.0f32.powf(semis / config::SEMITONES_PER_OCTAVE)
-        } else {
-            1.0
-        };
-        let freq = p.freq_hz * cents_to_ratio(p.detune_cents) * pitch_ratio;
+        // What this sample's LFO does at each stage (the shared definition the
+        // drawn 3D forms animate by too).
+        let m = p.lfo_target.modulation(lfo, p.lfo_depth);
+        let freq = p.freq_hz * cents_to_ratio(p.detune_cents) * m.pitch_ratio;
 
         let osc_raw = if p.waveform == Waveform::Wavetable {
             self.osc.tick_wavetable(freq, &p.wavetable)
@@ -175,26 +171,18 @@ impl Voice {
         let noise = self.noise.tick() * self.noise_level.tick(p.noise_level);
         let mixed = osc + noise;
 
-        // Cutoff modulation (in octaves): the LFO, when routed to the filter.
-        // Recompute the coefficients this sample only while it contributes;
-        // otherwise the block coefficients from `set_params` hold.
+        // Cutoff modulation: recompute the coefficients this sample only while
+        // the LFO contributes; otherwise `set_params`' block coefficients hold.
         if p.lfo_target == LfoTarget::Filter {
-            let cutoff = p.cutoff_hz * 2.0f32.powf(lfo * p.lfo_depth * config::LFO_FILTER_OCTAVES);
-            self.filter.set(p.filter_type, cutoff, p.resonance);
+            self.filter
+                .set(p.filter_type, p.cutoff_hz * m.cutoff_ratio, p.resonance);
         }
         let filtered = self.filter.process(mixed);
 
         let driven = fx::drive(filtered, p.drive);
         let enveloped = driven * self.env.tick(&p.adsr);
 
-        // Tremolo: amplitude dips between (1 - depth) and 1.
-        let trem = if p.lfo_target == LfoTarget::Amp {
-            1.0 - p.lfo_depth * 0.5 * (1.0 - lfo)
-        } else {
-            1.0
-        };
-
-        let out = enveloped * trem * self.master.tick(p.master);
+        let out = enveloped * m.amp_scale * self.master.tick(p.master);
         self.delay
             .process(out, p.delay_time, p.delay_feedback, p.delay_mix)
     }

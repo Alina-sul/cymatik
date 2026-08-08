@@ -20,7 +20,7 @@ from the real-time audio callback.
 | `voice.rs` | One monophonic voice: `osc + noise → filter → drive → ADSR → tremolo → master → delay`, with LFO routing and smoothed amplitude params. | `Voice`, `VoiceParams` |
 | `pitch.rs` | Pitch conversions shared with the GUI/input layer. | `midi_to_hz`, `cents_to_ratio`, `note_name` |
 | `smooth.rs` | One-pole parameter smoother (click-free slider changes). | `Smoother` |
-| `form.rs` | Form → sound: a shape's roughness (smooth↔jagged) generates one cycle of its waveform (its silhouette) — sine at 0, harmonics filling toward a bright saw at 1. Drives both the tone and the on-stage look. | `wavetable_from_roughness` |
+| `form.rs` | Form → sound: a shape's roughness (smooth↔jagged) sets its spectral tilt and its depth the partial count, generating one cycle of its waveform (its silhouette) — sine at 0, harmonics filling toward a bright saw at 1. Drives both the tone and the on-stage look. | `wavetable_from_form`, `filtered_partials`, `envelope_hull` |
 | `stage.rs` | The stage (Phase E): **each placed shape is a full `Voice`**. The GUI ships a `StageSnapshot` (a fixed bank of `ShapeVoice` = a shape's `VoiceParams` + its loop-time span); `StageVoices` runs one real `Voice` per slot, firing note-on/off as the loop playhead enters/leaves each span — so a shape's length is its note duration, its height its pitch, and its whole voice (filter/env/delay) its tone. | `StageSnapshot`, `ShapeVoice`, `StageVoices`, `bin_freq` |
 
 ## Signal flow (one voice)
