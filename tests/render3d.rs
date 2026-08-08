@@ -94,7 +94,7 @@ fn orbit_clamps_pitch_and_zoom_clamps_distance() {
     cam.zoom(-1e6);
     let far = cam.distance;
     assert!(near < far, "zoom in must end closer than zoom out");
-    assert!(near >= 2.0 - 1e-6 && far <= 15.0 + 1e-6);
+    assert!(near >= 2.5 - 1e-6 && far <= 22.0 + 1e-6);
 }
 
 /// The stage frame built in an arbitrary accent color.
@@ -219,7 +219,7 @@ fn hit_axis_plane_finds_the_crossing() {
 fn add_bar_selects_and_caps_at_max_shapes() {
     let mut scene = Scene::default();
     for i in 0..MAX_SHAPES + 3 {
-        scene.add_bar(Waveform::Sine);
+        scene.add_bar();
         if i < MAX_SHAPES {
             assert_eq!(scene.selected, Some(i));
         }
@@ -231,7 +231,7 @@ fn add_bar_selects_and_caps_at_max_shapes() {
 fn added_bars_lie_inside_the_stage() {
     let mut scene = Scene::default();
     for _ in 0..MAX_SHAPES {
-        scene.add_bar(Waveform::Sine);
+        scene.add_bar();
     }
     for s in &scene.shapes {
         assert!(s.center.x.abs() + s.half.x <= HALF_X + 1e-5);
@@ -243,8 +243,8 @@ fn added_bars_lie_inside_the_stage() {
 #[test]
 fn delete_selected_removes_and_clears_selection() {
     let mut scene = Scene::default();
-    scene.add_bar(Waveform::Sine);
-    scene.add_bar(Waveform::Sine);
+    scene.add_bar();
+    scene.add_bar();
     scene.selected = Some(0);
     scene.delete_selected();
     assert_eq!(scene.shapes.len(), 1);
@@ -388,8 +388,8 @@ fn muted_shape_leaves_its_slot_absent() {
 #[test]
 fn clear_removes_everything() {
     let mut scene = Scene::default();
-    scene.add_bar(Waveform::Sine);
-    scene.add_bar(Waveform::Sine);
+    scene.add_bar();
+    scene.add_bar();
     scene.clear();
     assert!(scene.shapes.is_empty());
     assert_eq!(scene.selected, None);
@@ -398,7 +398,7 @@ fn clear_removes_everything() {
 #[test]
 fn duplicate_copies_the_selection_and_selects_the_copy() {
     let mut scene = Scene::default();
-    scene.add_bar(Waveform::Sine);
+    scene.add_bar();
     scene.shapes[0].voice.master = 0.3;
     scene.duplicate_selected();
     assert_eq!(scene.shapes.len(), 2);
@@ -413,23 +413,39 @@ fn duplicate_copies_the_selection_and_selects_the_copy() {
     assert_eq!(scene.shapes.len(), 2);
 }
 
-// --- Per-shape voice (Phase E) ---
+// --- Form → sound (Phase E) ---
 
 #[test]
-fn new_bar_captures_the_current_waveform() {
-    let mut scene = Scene::default();
-    scene.add_bar(Waveform::Square);
-    assert_eq!(scene.shapes[0].voice.waveform, Waveform::Square);
+fn a_new_shape_is_a_smooth_wavetable_voice() {
+    let scene = {
+        let mut s = Scene::default();
+        s.add_bar();
+        s
+    };
+    // Its tone is its form: the oscillator reads the generated wavetable.
+    assert_eq!(scene.shapes[0].voice.waveform, Waveform::Wavetable);
+    assert_eq!(scene.shapes[0].roughness, 0.0);
 }
 
 #[test]
-fn shape_waveform_flows_into_the_snapshot() {
+fn roughness_reshapes_the_wave_and_flows_into_the_snapshot() {
+    let mut shape = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.1));
+    let smooth = shape.voice.wavetable;
+    shape.set_roughness(1.0);
+    let rough = shape.voice.wavetable;
+    // A jagged form makes a different (harmonically richer) wave.
+    let diff = smooth
+        .iter()
+        .zip(&rough)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(diff > 0.1, "roughness changed nothing (max diff {diff})");
+
     let mut scene = Scene::default();
-    scene.add_bar(Waveform::Saw);
+    scene.shapes.push(shape);
     let mut snap = StageSnapshot::default();
     scene.write_snapshot(&mut snap);
-    assert!(snap.voices[0].present);
-    assert_eq!(snap.voices[0].params.waveform, Waveform::Saw);
+    assert_eq!(snap.voices[0].params.wavetable, rough);
 }
 
 #[test]
@@ -454,5 +470,81 @@ fn resizing_length_stretches_the_envelope_with_it() {
             .voice
             .adsr
             .sustain
+    );
+}
+
+// --- Sketch: play a note → a shape (Phase E) ---
+
+#[test]
+fn add_note_shape_places_at_the_notes_pitch() {
+    use cymatik::dsp::config::STAGE_MIN_MIDI;
+    use cymatik::gui::visuals::render3d::scene::pitch_bin;
+    for semis in [0u8, 7, 12, 24, 47] {
+        let mut scene = Scene::default();
+        scene.add_note_shape(STAGE_MIN_MIDI + semis, 0.5);
+        assert_eq!(scene.shapes.len(), 1);
+        assert_eq!(pitch_bin(scene.shapes[0].center.y), semis as usize);
+    }
+}
+
+#[test]
+fn add_note_shape_maps_playhead_to_x_and_selects() {
+    let mut scene = Scene::default();
+    scene.add_note_shape(60, 0.0);
+    let left = scene.shapes[0].center.x;
+    scene.add_note_shape(60, 1.0);
+    assert!(scene.shapes[1].center.x > left);
+    assert_eq!(scene.selected, Some(1));
+    // Out-of-range notes clamp to the stage's edge bins.
+    let mut edge = Scene::default();
+    edge.add_note_shape(200, 0.5);
+    assert_eq!(
+        cymatik::gui::visuals::render3d::scene::pitch_bin(edge.shapes[0].center.y),
+        config::STAGE_PITCH_BINS - 1
+    );
+}
+
+#[test]
+fn depth_sets_the_partial_count_and_reshapes_the_wave() {
+    use cymatik::dsp::form::MAX_FORM_PARTIALS;
+    // A shallow shape is a single partial (pure); a deep one stacks several.
+    let mut thin = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, 0.02));
+    thin.set_roughness(1.0);
+    let mut deep = Shape::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.4, 0.1, HALF_Z));
+    deep.set_roughness(1.0);
+    assert_eq!(thin.partials(), 1);
+    assert_eq!(deep.partials(), MAX_FORM_PARTIALS);
+    // More partials → a different (richer) wave, even at the same roughness.
+    let diff = thin
+        .voice
+        .wavetable
+        .iter()
+        .zip(&deep.voice.wavetable)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        diff > 0.1,
+        "depth did not change the wave (max diff {diff})"
+    );
+}
+
+#[test]
+fn drive_brightens_the_form_partials() {
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, filtered_partials};
+    use cymatik::dsp::voice::VoiceParams;
+    // Drive adds upper harmonics: the higher partials grow relative to the
+    // fundamental when drive is applied (the form gets busier/brighter).
+    let ratio = |drive: f32| {
+        let v = VoiceParams {
+            drive,
+            cutoff_hz: 20_000.0,
+            ..Default::default()
+        };
+        let a = filtered_partials(0.2, MAX_FORM_PARTIALS, (&v).into(), 220.0, 48_000.0);
+        a[MAX_FORM_PARTIALS - 1] / a[0]
+    };
+    assert!(
+        ratio(0.9) > ratio(0.0) * 1.3,
+        "drive did not brighten the partials"
     );
 }

@@ -112,4 +112,25 @@ impl Biquad {
         self.z2 = self.b2 * x - self.a2 * y;
         y
     }
+
+    /// The filter's magnitude response `|H|` at `freq_hz` — how much a pure
+    /// sinusoid of that frequency is passed (1 = unchanged, <1 attenuated).
+    /// Used to draw each harmonic partial at its filtered amplitude. Stateless.
+    ///
+    /// The caller must keep `freq_hz` below Nyquist: the response is periodic in
+    /// the sample rate, so a frequency above it silently reports its *aliased*
+    /// magnitude rather than rolling off.
+    pub fn magnitude(&self, freq_hz: f32) -> f32 {
+        let w = std::f32::consts::TAU * freq_hz / self.sample_rate;
+        let (c1, s1) = (w.cos(), w.sin());
+        let (c2, s2) = ((2.0 * w).cos(), (2.0 * w).sin());
+        // Numerator/denominator of H(e^{jw}) at z^-1 = e^{-jw}.
+        let num_re = self.b0 + self.b1 * c1 + self.b2 * c2;
+        let num_im = -(self.b1 * s1 + self.b2 * s2);
+        let den_re = 1.0 + self.a1 * c1 + self.a2 * c2;
+        let den_im = -(self.a1 * s1 + self.a2 * s2);
+        let num = (num_re * num_re + num_im * num_im).sqrt();
+        let den = (den_re * den_re + den_im * den_im).sqrt();
+        if den > 1e-9 { num / den } else { 0.0 }
+    }
 }

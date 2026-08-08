@@ -207,7 +207,9 @@ impl eframe::App for CymatikApp {
         self.analyze();
 
         // Computer-keyboard play (also bumps the trigger on fresh presses).
-        keyboard::process_key_events(&ctx, &mut self.params, &mut self.keyboard_state);
+        // In sketch mode the returned note-ons place shapes on the stage.
+        let mut note_ons =
+            keyboard::process_key_events(&ctx, &mut self.params, &mut self.keyboard_state);
 
         let mut mouse_note = None;
         egui::CentralPanel::default().show(ui, |ui| {
@@ -271,6 +273,20 @@ impl eframe::App for CymatikApp {
                 self.cmap_editor.ui(ui, &mut self.colormap);
             });
         self.show_colors = open;
+
+        // A freshly pressed piano key is a note-on too (checked before
+        // `apply_play_state` consumes `prev_mouse_note`).
+        if let Some(note) = mouse_note
+            && mouse_note != self.prev_mouse_note
+        {
+            note_ons.push(note);
+        }
+        // Sketch mode: each note-on drops a shape at the live playhead.
+        if self.stage.sketch {
+            for note in note_ons {
+                self.stage.scene.add_note_shape(note, self.stage.playhead);
+            }
+        }
 
         keyboard::apply_play_state(
             &mut self.params,

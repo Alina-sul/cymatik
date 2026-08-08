@@ -5,6 +5,7 @@
 use super::camera::{Ray, Vec3};
 use super::mesh::{HALF_X, HALF_Y, HALF_Z};
 use crate::dsp::config;
+use crate::dsp::form::{partials_for_depth, wavetable_from_form};
 use crate::dsp::osc::Waveform;
 use crate::dsp::stage::{ShapeVoice, StageSnapshot, bin_freq};
 use crate::dsp::voice::VoiceParams;
@@ -14,10 +15,15 @@ use crate::dsp::voice::VoiceParams;
 pub const MAX_SHAPES: usize = 16;
 
 /// A new bar's half-extents: long along X (time) — a sustained tone.
-pub const DEFAULT_HALF: Vec3 = Vec3::new(0.4, 0.12, 0.12);
+pub const DEFAULT_HALF: Vec3 = Vec3::new(0.55, 0.15, 0.25);
 
-/// Half-extent limits when resizing, per axis (min keeps shapes pickable).
-pub const HALF_RANGE: (f32, f32) = (0.05, 1.0);
+/// A sketched (played) note's half-extents: a short event in time, one semitone
+/// tall (so its center reaches every pitch bin exactly), modest depth.
+const NOTE_HALF: Vec3 = Vec3::new(0.16, 0.02, 0.22);
+
+/// Half-extent limits when resizing, per axis. The min is ~one pitch bin so a
+/// sketched note can sit centered on the lowest/highest semitone.
+pub const HALF_RANGE: (f32, f32) = (0.02, 1.0);
 
 /// One placed shape — a full synth voice in space (Phase E).
 ///
@@ -31,20 +37,54 @@ pub struct Shape {
     pub half: Vec3,
     /// When true the shape is skipped (silent) but still drawn.
     pub muted: bool,
+    /// Smooth (0) → jagged (1). Generates the shape's waveform (its silhouette)
+    /// and drives how bright/harsh it sounds; kept in sync with `voice.wavetable`.
+    pub roughness: f32,
+    /// LFO animation phase (turns) for drawing this form, advanced by `rate·dt`
+    /// each frame. Lives on the shape so it travels with it through
+    /// delete/duplicate instead of desyncing from a parallel array.
+    pub lfo_phase: f32,
     /// The shape's full synth voice. Its `freq_hz` is overwritten from the
-    /// shape's height when the snapshot is built.
+    /// shape's height, and its `wavetable` from `roughness`, when built.
     pub voice: VoiceParams,
 }
 
 impl Shape {
-    /// A shape at `center` with half-extents `half`, a default voice, unmuted.
+    /// A shape at `center` with half-extents `half`, a default (smooth) voice,
+    /// unmuted. Its waveform comes from its `roughness` (spectral tilt) and its
+    /// depth (how many partials — "wave-lines" — it stacks).
     pub fn new(center: Vec3, half: Vec3) -> Self {
-        Self {
+        let mut shape = Self {
             center,
             half,
             muted: false,
-            voice: VoiceParams::default(),
-        }
+            roughness: 0.0,
+            lfo_phase: 0.0,
+            voice: VoiceParams {
+                waveform: Waveform::Wavetable,
+                ..VoiceParams::default()
+            },
+        };
+        shape.refresh_wave();
+        shape
+    }
+
+    /// Number of partials this shape's depth stacks (its "wave-lines").
+    pub fn partials(&self) -> usize {
+        partials_for_depth(self.half.z / HALF_Z)
+    }
+
+    /// Regenerates the waveform from the current roughness + depth. Call after
+    /// either changes (the panel roughness slider, or resizing the depth).
+    pub fn refresh_wave(&mut self) {
+        self.voice.wavetable = wavetable_from_form(self.roughness, self.partials());
+        self.voice.waveform = Waveform::Wavetable;
+    }
+
+    /// Sets the roughness (spectral tilt) and regenerates the waveform.
+    pub fn set_roughness(&mut self, roughness: f32) {
+        self.roughness = roughness.clamp(0.0, 1.0);
+        self.refresh_wave();
     }
 
     /// Resizes the length half-extent, scaling the voice's envelope times with
@@ -96,21 +136,34 @@ impl Scene {
     ///
     /// New bars stagger across the loop (four time slots) while stepping up in
     /// pitch, so repeated adds land as a visible, audible arpeggio rather than
-    /// an overlapping stack. They sit toward the **back** (high timbre) so the
-    /// bar's `waveform` is heard immediately; drag it forward to soften toward
-    /// a pure sine.
-    pub fn add_bar(&mut self, waveform: Waveform) {
+    /// an overlapping stack. They start centered in depth at [`DEFAULT_HALF`]'s
+    /// thickness — a handful of partials; ⇧⌥-drag deeper to stack more.
+    pub fn add_bar(&mut self) {
         if self.shapes.len() >= MAX_SHAPES {
             return;
         }
         let i = self.shapes.len() as f32;
         let slot = (self.shapes.len() % 4) as f32;
-        let z = HALF_Z - DEFAULT_HALF.z; // back of the stage → waveform voiced
         let mut shape = Shape::new(
-            Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, z),
+            Vec3::new(-HALF_X * 0.75 + slot * HALF_X * 0.5, -0.6 + 0.2 * i, 0.0),
             DEFAULT_HALF,
         );
-        shape.voice.waveform = waveform;
+        shape.clamp_to_stage();
+        self.push_selected(shape);
+    }
+
+    /// Places a shape for a played MIDI note (sketch mode): pitch → height, the
+    /// loop `playhead` (`[0, 1)`) → its X position, a short note length. Selects
+    /// it. No-op at the `MAX_SHAPES` cap; out-of-range notes clamp to the edges.
+    pub fn add_note_shape(&mut self, midi: u8, playhead: f32) {
+        if self.shapes.len() >= MAX_SHAPES {
+            return;
+        }
+        let bin = (midi.saturating_sub(config::STAGE_MIN_MIDI) as usize)
+            .min(config::STAGE_PITCH_BINS - 1);
+        let y = -HALF_Y + (bin as f32 + 0.5) * 2.0 * HALF_Y / config::STAGE_PITCH_BINS as f32;
+        let x = -HALF_X + playhead.clamp(0.0, 1.0) * 2.0 * HALF_X;
+        let mut shape = Shape::new(Vec3::new(x, y, 0.0), NOTE_HALF);
         shape.clamp_to_stage();
         self.push_selected(shape);
     }

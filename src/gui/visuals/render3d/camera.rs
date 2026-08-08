@@ -145,11 +145,11 @@ const DEFAULT_YAW: f32 = 0.6;
 /// Default elevation angle, radians — looking gently down at the stage.
 const DEFAULT_PITCH: f32 = 0.35;
 /// Default eye distance from the stage center.
-const DEFAULT_DISTANCE: f32 = 5.0;
+const DEFAULT_DISTANCE: f32 = 6.5;
 /// Pitch limit keeping the camera off the poles (radians).
 const PITCH_LIMIT: f32 = 1.5;
 /// Zoom limits for the eye distance.
-const DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 2.0..=15.0;
+const DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 2.5..=22.0;
 /// Vertical field of view (radians).
 const FOV_Y: f32 = 0.9;
 /// Near / far clip distances.

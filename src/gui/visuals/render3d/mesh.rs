@@ -1,18 +1,22 @@
 //! Line-list geometry for the stage viewport: the wireframe stage box + floor
-//! grid, the wireframe edges of placed shapes, and the playhead plane. Since
-//! Phase B3 every vertex carries a full RGBA color (bars are tinted by their
-//! pitch via the color map), so the whole list is rebuilt CPU-side each frame —
-//! a few hundred vertices, far cheaper than a GPU round-trip would save.
+//! grid, the wireframe edges of placed shapes, their harmonic wave-lines, and
+//! the playhead plane. Since Phase B3 every vertex carries a full RGBA color
+//! (bars are tinted by their pitch via the color map), so the whole list is
+//! rebuilt CPU-side each frame — up to a few tens of thousands of vertices with
+//! a full stage of deep shapes, still well inside one frame's budget.
 
 use super::camera::Vec3;
+use crate::dsp::form::MAX_FORM_PARTIALS;
+use crate::dsp::fx;
 use bytemuck::{Pod, Zeroable};
 
 /// Half-extent of the stage along X (time) — the long axis.
-pub const HALF_X: f32 = 1.5;
+pub const HALF_X: f32 = 2.0;
 /// Half-extent along Y (pitch).
-pub const HALF_Y: f32 = 1.0;
-/// Half-extent along Z (timbre).
-pub const HALF_Z: f32 = 1.0;
+pub const HALF_Y: f32 = 1.2;
+/// Half-extent along Z (depth) — deep, so a shape's partial wave-lines have
+/// room to spread.
+pub const HALF_Z: f32 = 1.8;
 /// Grid lines per direction on the floor (between the edges).
 const GRID_LINES: usize = 7;
 /// Alpha of the stage box edges.
@@ -26,6 +30,14 @@ const PLAYHEAD_ALPHA: f32 = 0.8;
 const SELECTION_MESH_ALPHA: f32 = 0.45;
 /// Interior rings per axis in the selection lattice.
 const SELECTION_RINGS: usize = 3;
+/// Points sampled along a harmonic wave-line (higher so upper harmonics read).
+const WAVE_SAMPLES: usize = 96;
+/// Cycles the fundamental (1st harmonic) shows across a shape's length; the
+/// `k`-th harmonic shows `k` times as many, so partials read as distinct.
+const FUNDAMENTAL_CYCLES: f32 = 1.0;
+/// Max vertices `push_harmonic_surface` appends: `MAX_FORM_PARTIALS` wave-lines
+/// of `WAVE_SAMPLES` points.
+pub const WAVE_VERTICES: usize = MAX_FORM_PARTIALS * (WAVE_SAMPLES - 1) * 2;
 /// Vertices `push_playhead_lines` appends (4 lines).
 pub const PLAYHEAD_VERTICES: usize = 8;
 /// Vertices `push_stage_lines` appends: 12 edges + the floor grid.
@@ -128,6 +140,67 @@ pub fn push_stage_lines(out: &mut Vec<Vertex>, accent: [f32; 3]) {
         ] {
             out.push(Vertex { pos: a, color });
             out.push(Vertex { pos: b, color });
+        }
+    }
+}
+
+/// Appends the shape's **harmonic surface** in `color`: one wave-line per
+/// partial, swept across the box's depth. Line `k` is the `(k+1)`-th harmonic
+/// — `(k+1)·FUNDAMENTAL_CYCLES` cycles across the length — at amplitude
+/// `amps[k]` (its filtered strength), scaled along X by the envelope `hull`.
+/// So each line literally *is* one partial: more depth = more lines, a closed
+/// filter shrinks the upper ones, and the envelope shapes them all.
+#[allow(clippy::too_many_arguments)]
+pub fn push_harmonic_surface(
+    out: &mut Vec<Vertex>,
+    center: Vec3,
+    half: Vec3,
+    amps: &[f32],
+    count: usize,
+    hull: &[f32],
+    cycle_scale: f32,
+    drive: f32,
+    color: [f32; 4],
+) {
+    let count = count.clamp(1, amps.len().min(MAX_FORM_PARTIALS));
+    let hull_at = |f: f32| -> f32 {
+        if hull.len() < 2 {
+            return 1.0;
+        }
+        hull[((f * (hull.len() - 1) as f32) as usize).min(hull.len() - 1)]
+    };
+    // Drive sharpens each wave-line from a round sine toward a hard-edged
+    // square — the *same* waveshaper the audio runs through, so the line's
+    // sharpness tracks the amount actually heard.
+    let shape = move |x: f32| fx::drive(x, drive.clamp(0.0, 1.0));
+    let point = |i: usize, k: usize| -> [f32; 3] {
+        let f = i as f32 / (WAVE_SAMPLES - 1) as f32;
+        let harmonic = (k + 1) as f32;
+        // The harmonic wave (pitch-scaled by the LFO), sharpened by drive, under
+        // the envelope hull.
+        let osc = (std::f32::consts::TAU * harmonic * FUNDAMENTAL_CYCLES * cycle_scale * f).sin();
+        let wave = amps[k] * shape(osc) * hull_at(f);
+        let zf = if count > 1 {
+            k as f32 / (count - 1) as f32
+        } else {
+            0.5
+        };
+        [
+            center.x - half.x + f * 2.0 * half.x,
+            center.y + wave.clamp(-1.0, 1.0) * half.y,
+            center.z - half.z + zf * 2.0 * half.z,
+        ]
+    };
+    for k in 0..count {
+        for i in 0..WAVE_SAMPLES - 1 {
+            out.push(Vertex {
+                pos: point(i, k),
+                color,
+            });
+            out.push(Vertex {
+                pos: point(i + 1, k),
+                color,
+            });
         }
     }
 }

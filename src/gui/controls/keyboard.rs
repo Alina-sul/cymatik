@@ -61,8 +61,15 @@ fn key_to_midi(key: Key) -> Option<u8> {
 }
 
 /// Processes this frame's key-press/release events, updating the held-note
-/// stack and bumping the trigger on each fresh press.
-pub fn process_key_events(ctx: &egui::Context, params: &mut Params, kb: &mut KeyboardState) {
+/// stack and bumping the trigger on each fresh press. Returns the MIDI notes
+/// freshly pressed this frame (note-ons), so the caller can place them as
+/// shapes in stage-sketch mode.
+pub fn process_key_events(
+    ctx: &egui::Context,
+    params: &mut Params,
+    kb: &mut KeyboardState,
+) -> Vec<u8> {
+    let mut note_ons = Vec::new();
     ctx.input(|input| {
         for event in &input.events {
             if let egui::Event::Key {
@@ -79,6 +86,7 @@ pub fn process_key_events(ctx: &egui::Context, params: &mut Params, kb: &mut Key
                     if *pressed {
                         kb.press(note);
                         params.trigger += 1;
+                        note_ons.push(note);
                     } else {
                         kb.release(note);
                     }
@@ -86,6 +94,7 @@ pub fn process_key_events(ctx: &egui::Context, params: &mut Params, kb: &mut Key
             }
         }
     });
+    note_ons
 }
 
 /// Resolves the final play state from the computer keyboard, the on-screen
