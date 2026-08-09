@@ -41,10 +41,17 @@ is the actual signal you hear.
 | 9 | Shape **color** | (display only) its pitch, via the color map | `render3d/mod.rs` render loop → `colormap::color_for_freq` | ties the stage to the editable pitch→color map. |
 | 10 | Shape **muted** | silenced (still drawn faint) | `scene.rs` `write_snapshot` (`present`), `mod.rs` `MUTED_ALPHA` | mute without deleting. |
 | 11 | Play a note (**✎ sketch** on) | a **thin orb** appears at that pitch | `keyboard.rs` note-ons → `app.rs` update → `scene.rs` `add_note_shape` | author the stage by playing — a played key is a small, simple, pure form. |
+| 12 | **Sculpted bumps** (**⌘-drag** pulls/pushes the surface) | **added harmonics** | `dsp/form.rs` `SculptField` + `sculpt_partials` → `wavetable_from_form`; brush in `render3d/mod.rs` (`DragSculpt`), drawn via `mesh.rs` `ShellFrame` | the crafted form is audible: sculpt content repeating `k` times along the length adds strength to harmonic `k` (position-invariant — *where* the bump sits doesn't matter, how often it repeats does). Sculpt harmonics bypass the family/depth gates: a bump you can see must sound, even on a thin shape or a box's even slot. `smooth` (Form group) relaxes the sculpt — and the tone — back toward the plain form. |
 
 Note: with each shape a single `Voice` at its center pitch, the shape's **Y
 extent (height)** is currently *visual only* (it sets how tall the drawn form
 is); pitch comes from the **center**, not the span.
+
+Sculpt caveats (v1, deliberate): drawn sculpt bumps are **not** filter-attenuated
+on display — the *audio* filter still processes the sculpt harmonics for real
+(the wavetable feeds the voice's filter chain), so the sound side is honest
+automatically. The box/pyramid **end caps and base grids** carry no sculpt
+(their chart is degenerate); only the lateral surfaces sculpt.
 
 ---
 

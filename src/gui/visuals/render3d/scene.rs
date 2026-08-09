@@ -5,7 +5,7 @@
 use super::camera::{Ray, Vec3};
 use super::mesh::{HALF_X, HALF_Y, HALF_Z};
 use crate::dsp::config;
-use crate::dsp::form::{Primitive, partials_for_depth, wavetable_from_form};
+use crate::dsp::form::{Primitive, SculptField, partials_for_depth, wavetable_from_form};
 use crate::dsp::osc::Waveform;
 use crate::dsp::stage::{ShapeVoice, StageSnapshot, bin_freq};
 use crate::dsp::voice::VoiceParams;
@@ -38,6 +38,10 @@ pub struct Shape {
     /// The starting solid — the shape's base timbre family (sphere = pure,
     /// box = hollow, pyramid = bright). Kept in sync with `voice.wavetable`.
     pub primitive: Primitive,
+    /// The hand-sculpted surface (⌘-drag): free displacement over the shell,
+    /// whose along-length bumps add harmonics. Kept in sync with
+    /// `voice.wavetable`; travels with the shape through duplicate (Copy).
+    pub sculpt: SculptField,
     /// When true the shape is skipped (silent) but still drawn.
     pub muted: bool,
     /// Smooth (0) → jagged (1). Generates the shape's waveform (its silhouette)
@@ -61,6 +65,7 @@ impl Shape {
             center,
             half,
             primitive,
+            sculpt: SculptField::default(),
             muted: false,
             roughness: 0.0,
             lfo_phase: 0.0,
@@ -78,11 +83,16 @@ impl Shape {
         partials_for_depth(self.half.z / HALF_Z)
     }
 
-    /// Regenerates the waveform from the current primitive + roughness + depth.
-    /// Call after any of them changes (the panel form controls, or resizing
-    /// the depth).
+    /// Regenerates the waveform from the current primitive + roughness +
+    /// depth + sculpt. Call after any of them changes (the panel form
+    /// controls, resizing the depth, or a sculpt stroke).
     pub fn refresh_wave(&mut self) {
-        self.voice.wavetable = wavetable_from_form(self.primitive, self.roughness, self.partials());
+        self.voice.wavetable = wavetable_from_form(
+            self.primitive,
+            self.roughness,
+            self.partials(),
+            &self.sculpt,
+        );
         self.voice.waveform = Waveform::Wavetable;
     }
 

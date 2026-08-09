@@ -163,6 +163,11 @@ pub const STAGE_GAIN: f32 = 0.25;
 /// pyramid weights are structural (odd-only / all) and need no constant.
 pub const SPHERE_OVERTONE_WEIGHT: f32 = 0.3;
 
+/// How strongly a sculpted bump's harmonic content feeds the wavetable: the
+/// gain from `sculpt_partials` magnitudes to added partial amplitudes (each
+/// capped at 1 so the fundamental still leads).
+pub const SCULPT_HARMONIC_GAIN: f32 = 1.5;
+
 // --- Master ---
 
 /// Default master output level (0–1).

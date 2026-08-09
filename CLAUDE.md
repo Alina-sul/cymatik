@@ -168,5 +168,15 @@ moving on.
   a 3-primitive palette; the Form panel group switches primitive; sketched notes are
   thin orbs; selection shows the AABB outline (resize bounds) + lattice; "↺ Reset
   controls" now re-syncs a shape's wavetable (`refresh_wave`).
+- **Phase G (sculptable forms) — done.** **⌘-drag sculpts a shape's surface** into free,
+  organic forms: `dsp/form.rs` `SculptField` (32×16 grid over the shell's (u = length,
+  t = perimeter) chart; Gaussian `dab` brush, wrap in t) displaces the shell within its own
+  `SCULPT_SHARE` of the AABB budget (`mesh.rs` `BASE/SCULPT/RIPPLE_SHARE`, still provably
+  in-bounds). **Bumps become harmonics**: `sculpt_partials` projects the field's
+  along-length repetition into added partials (position-invariant), feeding
+  `wavetable_from_form` — a lumpy form audibly richer, live during the stroke. Brush anchor
+  via `nearest_surface_anchor` (chart-grid nearest to the pick ray's AABB hit); pull/push
+  sign follows the surface normal's on-screen direction. Form group gains `smooth`
+  (relax); the selected shape's AABB outline shows only while ⌥ is held (clay, not cage).
 - **Next candidates:** literal loop-time envelope · angular ripple lobes · lit solid
   shells. (see `docs/visual-sound-mapping.md` §Planned.)
