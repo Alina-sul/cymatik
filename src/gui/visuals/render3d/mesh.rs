@@ -210,12 +210,13 @@ pub struct SurfaceMotion<'a> {
     pub sculpt: &'a SculptField,
 }
 
-/// The ripple displacement profile along the shell's length, in `[-1, 1]`:
-/// partial `k` contributes `k·FUNDAMENTAL_CYCLES` humps at its amplitude,
-/// sharpened by the *same* `fx::drive` waveshaper the audio runs through, and
-/// the whole sum is shaped by the envelope hull. Computed once per shape — it
-/// depends only on the length coordinate `u`.
-fn ripple_profile(motion: &SurfaceMotion<'_>) -> [f32; SHELL_U + 1] {
+/// Per-partial ripple bases along the shell's length: partial `k`'s row is
+/// `amp_k · drive(sin(k·…·u)) · hull(u)` — its `k·FUNDAMENTAL_CYCLES` humps at
+/// its amplitude, sharpened by the *same* `fx::drive` waveshaper the audio
+/// runs through, shaped by the envelope hull. Computed once per shape;
+/// [`ShellFrame::ripple_at`] then spins each row into `cos(k·θ)` lobes around
+/// the cross-section. Rows past `count` stay zero.
+fn ripple_bases(motion: &SurfaceMotion<'_>) -> [[f32; SHELL_U + 1]; MAX_FORM_PARTIALS] {
     let count = motion
         .count
         .clamp(1, motion.amps.len().min(MAX_FORM_PARTIALS));
@@ -226,34 +227,24 @@ fn ripple_profile(motion: &SurfaceMotion<'_>) -> [f32; SHELL_U + 1] {
         motion.hull[((u * (motion.hull.len() - 1) as f32) as usize).min(motion.hull.len() - 1)]
     };
     let drive = motion.drive.clamp(0.0, 1.0);
-    let mut profile = [0.0f32; SHELL_U + 1];
-    for (i, d) in profile.iter_mut().enumerate() {
-        let u = i as f32 / SHELL_U as f32;
-        let mut v = 0.0;
-        for (k, &amp) in motion.amps.iter().enumerate().take(count) {
-            let harmonic = (k + 1) as f32;
+    let mut bases = [[0.0f32; SHELL_U + 1]; MAX_FORM_PARTIALS];
+    for (k, row) in bases.iter_mut().enumerate().take(count) {
+        let amp = motion.amps[k];
+        let harmonic = (k + 1) as f32;
+        for (i, b) in row.iter_mut().enumerate() {
+            let u = i as f32 / SHELL_U as f32;
             let osc =
                 (std::f32::consts::TAU * harmonic * FUNDAMENTAL_CYCLES * motion.cycle_scale * u)
                     .sin();
-            v += amp * fx::drive(osc, drive);
+            *b = amp * fx::drive(osc, drive) * hull_at(u);
         }
-        // Clamp is load-bearing: filter resonance can push amps past 1.
-        *d = (v * hull_at(u)).clamp(-1.0, 1.0);
     }
-    profile
-}
-
-/// Linear interpolation into the ripple profile at length coordinate `u`.
-fn profile_at(profile: &[f32; SHELL_U + 1], u: f32) -> f32 {
-    let x = u.clamp(0.0, 1.0) * SHELL_U as f32;
-    let i = (x as usize).min(SHELL_U - 1);
-    let frac = x - i as f32;
-    profile[i] * (1.0 - frac) + profile[i + 1] * frac
+    bases
 }
 
 /// A shell's placement: unit-space geometry `q ∈ [-1,1]³` with unit outward
 /// normal `n̂` maps to world space as
-/// `center + (q·BASE + n̂·(SCULPT·s(u,t) + RIPPLE·d(u)))·breath ⊙ half`,
+/// `center + (q·BASE + n̂·(SCULPT·s(u,t) + RIPPLE·d(u,t)))·breath ⊙ half`,
 /// which stays inside `center ± half` by construction (|qᵢ| ≤ 1, |n̂ᵢ| ≤ 1,
 /// |s| ≤ 1, |d| ≤ 1, breath ≤ 1, shares sum ≤ 1). The sculpt and ripples
 /// superpose within their own shares — never sum-then-clamp, that would break
@@ -265,8 +256,10 @@ struct ShellFrame<'a> {
     /// Extra offset scale: 1 for the wire shell, [`SOLID_INSET`] for the solid
     /// underneath it (an inset only shrinks, so containment still holds).
     inset: f32,
-    /// The sound-ripple displacement along the length.
-    profile: &'a [f32; SHELL_U + 1],
+    /// Per-partial ripple bases along the length ([`ripple_bases`]).
+    bases: &'a [[f32; SHELL_U + 1]; MAX_FORM_PARTIALS],
+    /// How many base rows carry partials (the rest are zero).
+    count: usize,
     /// The hand-sculpted displacement over the (u, t) chart.
     sculpt: &'a SculptField,
 }
@@ -292,15 +285,37 @@ impl ShellFrame<'_> {
         Vec3::new(n[0] / self.half.x, n[1] / self.half.y, n[2] / self.half.z).normalized()
     }
 
-    /// A lateral-surface point at chart position (`u`, `t`), in world.
-    fn world(&self, q: [f32; 3], n: [f32; 3], u: f32, t: f32) -> [f32; 3] {
-        self.place(q, n, self.sculpt.sample(u, t), profile_at(self.profile, u))
+    /// The raw ripple displacement at chart position (`u`, `t`): partial `k`
+    /// spins in `cos(k·θ)` standing-wave lobes around the cross-section on top
+    /// of its `k` humps along the length — surface modes, like a ringing bell.
+    /// Unclamped and untapered; callers scale and clamp.
+    fn ripple_at(&self, u: f32, t: f32) -> f32 {
+        let x = u.clamp(0.0, 1.0) * SHELL_U as f32;
+        let i = (x as usize).min(SHELL_U - 1);
+        let frac = x - i as f32;
+        let mut d = 0.0;
+        for (k, row) in self.bases.iter().enumerate().take(self.count) {
+            let base = row[i] * (1.0 - frac) + row[i + 1] * frac;
+            d += base * (std::f32::consts::TAU * (k + 1) as f32 * t).cos();
+        }
+        d
     }
 
-    /// A cap/base point at length `u` — the chart is degenerate there, so it
-    /// carries ripples but no sculpt.
-    fn world_cap(&self, q: [f32; 3], n: [f32; 3], u: f32) -> [f32; 3] {
-        self.place(q, n, 0.0, profile_at(self.profile, u))
+    /// A lateral-surface point at chart position (`u`, `t`), in world.
+    /// `taper` is the local cross-section radius fraction (1 on a box, the
+    /// ring radius on a sphere, the section size on a pyramid): the angular
+    /// lobes fade with it, so poles and apexes stay pinned instead of
+    /// fanning apart. The clamp is load-bearing — filter resonance can push
+    /// the summed partials past 1.
+    fn world(&self, q: [f32; 3], n: [f32; 3], u: f32, t: f32, taper: f32) -> [f32; 3] {
+        let d = (taper * self.ripple_at(u, t)).clamp(-1.0, 1.0);
+        self.place(q, n, self.sculpt.sample(u, t), d)
+    }
+
+    /// A cap/base point at length `u` and perimeter position `t` — the sculpt
+    /// chart is degenerate on the caps, so it carries ripples but no sculpt.
+    fn world_cap(&self, q: [f32; 3], n: [f32; 3], u: f32, t: f32) -> [f32; 3] {
+        self.place(q, n, 0.0, self.ripple_at(u, t).clamp(-1.0, 1.0))
     }
 }
 
@@ -320,11 +335,12 @@ fn push_path(out: &mut Vec<Vertex>, points: &[[f32; 3]], closed: bool, color: [f
 
 /// Appends the shape's **shell** in `color`: its primitive's wireframe surface
 /// with every vertex displaced along the outward normal by the hand **sculpt**
-/// (⌘-drag) plus the sound's ripple profile — partial `k` ripples the surface
-/// at order `k`, at its filtered amplitude. More depth = more ripple orders, a
-/// closed filter smooths the surface, drive sharpens it, the envelope shapes
-/// it along the length, and the LFO's amp dip breathes the whole form. Always
-/// inside `center ± half`.
+/// (⌘-drag) plus the sound's ripples — partial `k` ripples the surface in `k`
+/// humps along the length *and* `k` lobes around the cross-section, at its
+/// filtered amplitude. More depth = more ripple orders, a closed filter
+/// smooths the surface, drive sharpens it, the envelope shapes it along the
+/// length at literal loop time, and the LFO's amp dip breathes the whole
+/// form. Always inside `center ± half`.
 pub fn push_primitive_shell(
     out: &mut Vec<Vertex>,
     primitive: Primitive,
@@ -333,13 +349,14 @@ pub fn push_primitive_shell(
     motion: &SurfaceMotion<'_>,
     color: [f32; 4],
 ) {
-    let profile = ripple_profile(motion);
+    let bases = ripple_bases(motion);
     let frame = ShellFrame {
         center,
         half,
         breath: motion.breath.clamp(0.0, 1.0),
         inset: 1.0,
-        profile: &profile,
+        bases: &bases,
+        count: motion.count.clamp(1, MAX_FORM_PARTIALS),
         sculpt: motion.sculpt,
     };
     match primitive {
@@ -362,13 +379,14 @@ pub fn push_primitive_solid(
     motion: &SurfaceMotion<'_>,
     color: [f32; 4],
 ) {
-    let profile = ripple_profile(motion);
+    let bases = ripple_bases(motion);
     let frame = ShellFrame {
         center,
         half,
         breath: motion.breath.clamp(0.0, 1.0),
         inset: SOLID_INSET,
-        profile: &profile,
+        bases: &bases,
+        count: motion.count.clamp(1, MAX_FORM_PARTIALS),
         sculpt: motion.sculpt,
     };
     match primitive {
@@ -459,7 +477,7 @@ fn push_sphere_shell(out: &mut Vec<Vertex>, frame: &ShellFrame<'_>, color: [f32;
             (std::f32::consts::PI * u).sin(),
         );
         let q = [x, r * angle.cos(), r * angle.sin()];
-        frame.world(q, q, u, t)
+        frame.world(q, q, u, t, r)
     };
     let mut line = [[0.0f32; 3]; SHELL_U + 1];
     for j in 0..SPHERE_LONGS {
@@ -500,7 +518,7 @@ fn push_box_shell(out: &mut Vec<Vertex>, frame: &ShellFrame<'_>, color: [f32; 4]
             let t = square_perimeter_inv(cy, cz);
             for (i, p) in line.iter_mut().enumerate() {
                 let u = i as f32 / SHELL_U as f32;
-                *p = frame.world([-1.0 + 2.0 * u, cy, cz], n, u, t);
+                *p = frame.world([-1.0 + 2.0 * u, cy, cz], n, u, t, 1.0);
             }
             push_path(out, &line, false, color);
         }
@@ -513,19 +531,22 @@ fn push_box_shell(out: &mut Vec<Vertex>, frame: &ShellFrame<'_>, color: [f32; 4]
         for (s, p) in ring.iter_mut().enumerate() {
             let t = s as f32 / RING_SEGS as f32;
             let (yz, n) = square_perimeter(t);
-            *p = frame.world([x, yz[0], yz[1]], [0.0, n[0], n[1]], u, t);
+            *p = frame.world([x, yz[0], yz[1]], [0.0, n[0], n[1]], u, t, 1.0);
         }
         push_path(out, &ring, true, color);
     }
     // End caps at u = 0 and 1: a 3-line grid each way (6 segments per cap),
-    // displaced along ±X.
+    // displaced along ±X; each endpoint rides its own perimeter lobe.
     for (u, nx) in [(0.0, -1.0), (1.0, 1.0)] {
         let n = [nx, 0.0, 0.0];
         for w in [-0.5f32, 0.0, 0.5] {
             for (a, b) in [([nx, w, -1.0], [nx, w, 1.0]), ([nx, -1.0, w], [nx, 1.0, w])] {
                 push_path(
                     out,
-                    &[frame.world_cap(a, n, u), frame.world_cap(b, n, u)],
+                    &[
+                        frame.world_cap(a, n, u, square_perimeter_inv(a[1], a[2])),
+                        frame.world_cap(b, n, u, square_perimeter_inv(b[1], b[2])),
+                    ],
                     false,
                     color,
                 );
@@ -618,7 +639,7 @@ fn push_pyramid_shell(out: &mut Vec<Vertex>, frame: &ShellFrame<'_>, color: [f32
                     base[1] * (1.0 - rise) + apex[1] * rise,
                     base[2] * (1.0 - rise) + apex[2] * rise,
                 ];
-                *p = frame.world(q, n, (q[0] + 1.0) * 0.5, t);
+                *p = frame.world(q, n, (q[0] + 1.0) * 0.5, t, (1.0 - q[1]) * 0.5);
             }
             push_path(out, &line, false, color);
         }
@@ -633,12 +654,12 @@ fn push_pyramid_shell(out: &mut Vec<Vertex>, frame: &ShellFrame<'_>, color: [f32
             let (xz, sn) = square_perimeter(t);
             let q = [xz[0] * size, y, xz[1] * size];
             let n = pyramid_face_normal(sn[0], sn[1]);
-            *p = frame.world(q, n, (q[0] + 1.0) * 0.5, t);
+            *p = frame.world(q, n, (q[0] + 1.0) * 0.5, t, size);
         }
         push_path(out, &ring, true, color);
     }
     // Base grid: 3 lines each way (6 segments), displaced downward (ripples
-    // only). Each endpoint samples the profile at its own length coordinate.
+    // only). Each endpoint samples its own length coordinate + perimeter lobe.
     let n = [0.0, -1.0, 0.0];
     for w in [-0.5f32, 0.0, 0.5] {
         for (a, b) in [
@@ -648,8 +669,8 @@ fn push_pyramid_shell(out: &mut Vec<Vertex>, frame: &ShellFrame<'_>, color: [f32
             push_path(
                 out,
                 &[
-                    frame.world_cap(a, n, (a[0] + 1.0) * 0.5),
-                    frame.world_cap(b, n, (b[0] + 1.0) * 0.5),
+                    frame.world_cap(a, n, (a[0] + 1.0) * 0.5, square_perimeter_inv(a[0], a[2])),
+                    frame.world_cap(b, n, (b[0] + 1.0) * 0.5, square_perimeter_inv(b[0], b[2])),
                 ],
                 false,
                 color,
@@ -677,7 +698,7 @@ fn push_sphere_solid(out: &mut Vec<SolidVertex>, frame: &ShellFrame<'_>, color: 
                 (std::f32::consts::PI * a).sin(),
             );
             let q = [x, r * angle.cos(), r * angle.sin()];
-            (frame.world(q, q, a, b), frame.rest_dir(q))
+            (frame.world(q, q, a, b, r), frame.rest_dir(q))
         },
         color,
     );
@@ -699,7 +720,7 @@ fn push_box_solid(out: &mut Vec<SolidVertex>, frame: &ShellFrame<'_>, color: [f3
             let (yz, n2) = square_perimeter(b);
             let q = [-1.0 + 2.0 * a, yz[0], yz[1]];
             let n = [0.0, n2[0], n2[1]];
-            (frame.world(q, n, a, b), frame.rest_dir(n))
+            (frame.world(q, n, a, b, 1.0), frame.rest_dir(n))
         },
         color,
     );
@@ -713,7 +734,10 @@ fn push_box_solid(out: &mut Vec<SolidVertex>, frame: &ShellFrame<'_>, color: [f3
             |i, j| {
                 let y = -1.0 + 2.0 * i as f32;
                 let z = -1.0 + 2.0 * j as f32;
-                (frame.world_cap([nx, y, z], n, u), frame.rest_dir(n))
+                (
+                    frame.world_cap([nx, y, z], n, u, square_perimeter_inv(y, z)),
+                    frame.rest_dir(n),
+                )
             },
             color,
         );
@@ -738,7 +762,10 @@ fn push_pyramid_solid(out: &mut Vec<SolidVertex>, frame: &ShellFrame<'_>, color:
             let (xz, sn) = square_perimeter(b);
             let q = [xz[0] * size, y, xz[1] * size];
             let n = pyramid_face_normal(sn[0], sn[1]);
-            (frame.world(q, n, (q[0] + 1.0) * 0.5, b), frame.rest_dir(n))
+            (
+                frame.world(q, n, (q[0] + 1.0) * 0.5, b, size),
+                frame.rest_dir(n),
+            )
         },
         color,
     );
@@ -752,7 +779,7 @@ fn push_pyramid_solid(out: &mut Vec<SolidVertex>, frame: &ShellFrame<'_>, color:
             let x = -1.0 + 2.0 * (i as f32 / SOLID_U as f32);
             let z = -1.0 + 2.0 * j as f32;
             (
-                frame.world_cap([x, -1.0, z], n, (x + 1.0) * 0.5),
+                frame.world_cap([x, -1.0, z], n, (x + 1.0) * 0.5, square_perimeter_inv(x, z)),
                 frame.rest_dir(n),
             )
         },

@@ -35,7 +35,8 @@ is the actual signal you hear.
 | 6 | The whole **right panel** (osc/filter/env/fx/mix) | the selected shape's **voice** | `app.rs` `draw_right` → `controls/mod.rs` `right_column` → `controls/sound/mod.rs` `ui` | a shape is a full `Voice`; selecting it points the panel at it. |
 | 7 | Surface **ripple order `k`** = a distinct **harmonic** | one partial of the tone | `dsp/form.rs` `filtered_partials`, `mesh.rs` `ripple_profile` + `push_primitive_solid`/`push_primitive_shell`, `render3d/mod.rs` render loop | the shape is a **lit solid shell** (with its wire mesh drawn faintly on top as ripple detail), displaced along its normals by the sum of its partials — order `k` ripples `k` humps along the length at its **filtered** amplitude. Closing the filter visibly smooths the surface; a box shell ripples only at odd orders (its family has no even ones). The lighting itself is presentational (a fixed key light) — it carries no sound information; the *displacement* does. |
 | 7c | **Sharpness** of the ripples (round → hard-edged) | **drive** | `mesh.rs` `ripple_profile` → `dsp/fx::drive` (the same waveshaper the audio runs through) | drive both brightens (extra tilt, #7) *and* sharpens each ripple's edges — a driven form gets hard and spiky, by the amount actually heard. |
-| 7b | The ripples' **amplitude hull** along X | the **envelope** (ADSR) | `dsp/form.rs` `envelope_hull` + `adsr_hull`, `mesh.rs` `ripple_profile` | the surface displacement is scaled along the length by the envelope hull — attack rises, decay dips to sustain, release fades. *(Proportional, not literal loop-time.)* |
+| 7b | The ripples' **amplitude hull** along X | the **envelope** (ADSR), at **literal loop time** | `dsp/form.rs` `envelope_hull` + `adsr_gated`, `render3d/mod.rs` (note seconds = X-span × loop length), `mesh.rs` ripple bases | the hull is the envelope's *actual* level over the note's real duration: a 0.1 s attack on a 4 s note is a quick rise at the left edge, and a note shorter than its attack visibly never reaches full level. Release isn't inside the span — it rings *after* the playhead leaves (heard past the shape's right edge), so the drawn span shows attack → decay → sustain only. |
+| 7d | **Angular lobes** — ripples run *around* the form too | the same harmonic `k`, as `cos(k·θ)` lobes | `mesh.rs` `ripple_bases` + `ShellFrame::ripple_at` (lobe factor over the perimeter chart `t`), tapered by the cross-section radius (poles/apex stay pinned) | harmonic `k` displaces the surface in `k` standing-wave lobes around the cross-section as well as `k` humps along the length — surface modes, like a ringing bell — so a rich tone reads as a genuinely 3D texture, not a lengthwise corrugation. |
 | 8 | **Business** of the surface (how many ripple orders) | the **partial count** (from #5b) | `mesh.rs` `push_primitive_shell` (`SurfaceMotion::count`) | more depth = more partials = a busier surface you see *and* hear. |
 | 8b | The form **animates** with the LFO | the **LFO**, per target | `dsp/form.rs` `lfo_sample` → `dsp/lfo.rs` `LfoTarget::modulation` (shared with `voice.rs`), `render3d/mod.rs` render loop (phase on `Shape::lfo_phase`) | the form moves the way the LFO moves the *sound* — by exactly the same amount, since the audio and the drawing route through one `modulation`: **amp** → the whole shell breathes/dips toward its center (`SurfaceMotion::breath`; tremolo never boosts above rest), **pitch** → the ripples stretch/compress (vibrato), **filter** → the upper ripple orders swell/shrink. Phase accumulates by `rate·dt`, so changing the rate doesn't jump. Rate = how fast, depth = how far. |
 | 9 | Shape **color** | (display only) its pitch, via the color map | `render3d/mod.rs` render loop → `colormap::color_for_freq` | ties the stage to the editable pitch→color map. |
@@ -68,12 +69,6 @@ Tracked here so the intent is explicit before code exists.
 
 *(All the originally-planned mappings are now built — see the current table.
 Future refinements go here.)*
-
-- **Literal loop-time envelope** — scale the hull to the note's real duration
-  (span × loop length) rather than a proportional A/D/S/R.
-- **Angular ripple lobes** — ripples currently run along the length only
-  (uniform around the axis); a `cos(kθ)` lobe factor would ripple *around* the
-  form too, at the cost of much denser cross rings.
 
 **North star:** *every* control in the right panel visibly reshapes the form,
 because the form is the whole voice rendered.

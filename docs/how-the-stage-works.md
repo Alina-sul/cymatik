@@ -31,10 +31,14 @@ sounds bright and buzzy (all harmonics, like a saw). On top of that, the
 And you *see* all of it: each shape is a **solid, softly lit body** in its
 note's color, its surface **rippled by its own sound** (a faint wire mesh
 rides the surface so the fine ripple detail stays crisp). Every harmonic
-ripples the surface at its own rate — more depth means a busier surface,
-closing the filter smooths it, drive sharpens the ripples into hard edges, and
-the envelope shapes them along the shape's length. Bumps catch the light and
-dents fall into shadow; the surface you see moving *is* the sound you hear.
+ripples the surface at its own rate — running both *along* the shape and in
+standing-wave **lobes around it**, like the modes of a ringing bell — so more
+depth means a busier surface, closing the filter smooths it, and drive
+sharpens the ripples into hard edges. The envelope shapes the ripples along
+the length at **real loop time**: a snappy 0.1-second attack on a long note is
+a quick swell right at the left edge, and a note shorter than its attack
+visibly never blooms. Bumps catch the light and dents fall into shadow; the
+surface you see moving *is* the sound you hear.
 
 **And you can sculpt it.** Hold **⌘ and drag on a shape's surface**: the clay
 follows your pointer — drag outward to pull a bump, back to press a dent.

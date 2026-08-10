@@ -278,11 +278,18 @@ pub fn filtered_partials(
 }
 
 /// The envelope's amplitude hull sampled across a shape's length, for scaling
-/// the drawn harmonics along X (attack rises … release fades).
-pub fn envelope_hull(voice: &VoiceParams) -> [f32; config::WAVETABLE_LEN] {
+/// the drawn harmonics along X — at **literal loop time**: `note_secs` is the
+/// note's real duration (its X-span × the loop length), and the hull is the
+/// envelope's actual gated level over those seconds. A 0.1 s attack on a 4 s
+/// note is a quick rise at the left edge; a note shorter than its attack never
+/// reaches full level. Release isn't in the span — it rings *after* the
+/// playhead leaves the shape — so the span shows attack → decay → sustain.
+pub fn envelope_hull(voice: &VoiceParams, note_secs: f32) -> [f32; config::WAVETABLE_LEN] {
+    let note_secs = note_secs.max(1e-3);
     let mut hull = [0.0f32; config::WAVETABLE_LEN];
     for (i, h) in hull.iter_mut().enumerate() {
-        *h = adsr_hull(&voice.adsr, i as f32 / (config::WAVETABLE_LEN - 1) as f32);
+        let t = i as f32 / (config::WAVETABLE_LEN - 1) as f32 * note_secs;
+        *h = adsr_gated(&voice.adsr, t);
     }
     hull
 }
@@ -298,26 +305,15 @@ pub fn lfo_sample(voice: &VoiceParams, phase: f32) -> f32 {
     (std::f32::consts::TAU * phase).sin()
 }
 
-/// The envelope's amplitude hull at normalized position `f` (0 = note start,
-/// 1 = end) — attack `0→1`, decay `1→sustain`, a sustain hold, then release
-/// `sustain→0`. The A/D/R *times* set the segment widths (a longer attack is a
-/// wider rise), so each envelope knob visibly reshapes the drawn form.
-fn adsr_hull(a: &AdsrParams, f: f32) -> f32 {
-    // A sustain-hold width so the level is always visible even at 0 times.
-    let hold = 0.25 * (a.attack + a.decay + a.release).max(0.1);
-    let total = a.attack + a.decay + hold + a.release;
-    if total <= 0.0 {
-        return a.sustain;
-    }
-    let t = f * total;
+/// The envelope's gate-held level `t` seconds after note-on — attack `0→1`,
+/// decay `1→sustain`, then sustain for as long as the gate stays open. The
+/// release phase belongs *after* note-off, so it never appears here.
+fn adsr_gated(a: &AdsrParams, t: f32) -> f32 {
     if t < a.attack {
-        t / a.attack // 0 → 1
+        t / a.attack // 0 → 1 (attack > t ≥ 0, so attack > 0 here)
     } else if t < a.attack + a.decay {
         1.0 + (a.sustain - 1.0) * (t - a.attack) / a.decay // 1 → sustain
-    } else if t < a.attack + a.decay + hold {
-        a.sustain // hold
     } else {
-        let into_release = t - a.attack - a.decay - hold;
-        a.sustain * (1.0 - into_release / a.release.max(1e-6)) // sustain → 0
+        a.sustain
     }
 }
