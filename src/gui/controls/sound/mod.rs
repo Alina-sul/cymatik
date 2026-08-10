@@ -15,6 +15,7 @@ mod oscillator;
 use super::knob::{group, knob};
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
+use crate::dsp::form::Primitive;
 use crate::dsp::voice::VoiceParams;
 use crate::gui::visuals::render3d::scene::Shape;
 use crate::params::Params;
@@ -48,6 +49,7 @@ pub(super) fn ui(
         // Envelope total before edits, for the envelope → length coupling.
         let pre_env = shape.as_deref().map(|s| adsr_total(&s.voice.adsr));
 
+        let reset;
         {
             // The voice the panel edits: the selected shape's, or the live voice.
             let v = match shape.as_deref_mut() {
@@ -56,11 +58,11 @@ pub(super) fn ui(
             };
 
             // Reset every parameter of the edited voice to its default.
-            if ui
+            reset = ui
                 .button("↺ Reset controls")
                 .on_hover_text("Reset the edited voice to its defaults.")
-                .clicked()
-            {
+                .clicked();
+            if reset {
                 *v = VoiceParams::default();
             }
 
@@ -70,6 +72,12 @@ pub(super) fn ui(
             effects::show(ui, v);
             modulation::show(ui, v);
             mixer::show(ui, v);
+        }
+
+        // A reset wipes the voice's waveform to the default sine — rebuild the
+        // shape's wavetable from its form so sound and surface reset together.
+        if reset && let Some(shape) = shape.as_deref_mut() {
+            shape.refresh_wave();
         }
 
         // Envelope ⇄ geometry: if the envelope times changed, re-length the
@@ -106,10 +114,27 @@ fn adsr_total(a: &AdsrParams) -> f32 {
     a.attack + a.decay + a.release
 }
 
-/// The selected shape's **Form**: a roughness slider that shapes its outline
-/// (its silhouette *is* the wave). Regenerates the wavetable only on change.
+/// The selected shape's **Form**: its primitive (base timbre family) and a
+/// roughness slider that textures it (round = pure, spiky = bright/harsh).
+/// Regenerates the wavetable only on change.
 fn form_group(ui: &mut egui::Ui, shape: &mut Shape) {
     group(ui, "Form", |ui| {
+        ui.horizontal(|ui| {
+            for (label, primitive, hint) in [
+                ("● orb", Primitive::Sphere, "pure, round tone"),
+                ("■ box", Primitive::Box, "hollow — odd harmonics"),
+                ("▲ pyramid", Primitive::Pyramid, "bright — all harmonics"),
+            ] {
+                if ui
+                    .selectable_label(shape.primitive == primitive, label)
+                    .on_hover_text(hint)
+                    .clicked()
+                    && shape.primitive != primitive
+                {
+                    shape.set_primitive(primitive);
+                }
+            }
+        });
         let mut r = shape.roughness;
         knob("Roughness", &mut r, 0.0..=1.0)
             .hint("Smooth → jagged: a round form is a pure tone, a spiky one is bright/harsh.")

@@ -134,10 +134,10 @@ fn several_voices_sum_together() {
 
 #[test]
 fn one_partial_is_a_pure_sine() {
-    use cymatik::dsp::form::wavetable_from_form;
-    // A single partial is a sine regardless of roughness — thinness, not
-    // roughness, gives a pure tone.
-    let table = wavetable_from_form(0.7, 1);
+    use cymatik::dsp::form::{Primitive, wavetable_from_form};
+    // A single partial is a sine regardless of roughness or primitive —
+    // thinness, not roughness, gives a pure tone.
+    let table = wavetable_from_form(Primitive::Sphere, 0.7, 1);
     for (i, &s) in table.iter().enumerate() {
         let phase = i as f32 / table.len() as f32;
         let sine = (std::f32::consts::TAU * phase).sin();
@@ -147,11 +147,11 @@ fn one_partial_is_a_pure_sine() {
 
 #[test]
 fn roughness_tilts_brighter() {
-    use cymatik::dsp::form::wavetable_from_form;
+    use cymatik::dsp::form::{Primitive, wavetable_from_form};
     use cymatik::measure::{Analyzer, spectral_centroid};
     // With the same partials, a higher roughness tilts energy up (brighter).
     let centroid = |r: f32| {
-        let table = wavetable_from_form(r, 8);
+        let table = wavetable_from_form(Primitive::Pyramid, r, 8);
         let buf: Vec<f32> = (0..2048).map(|i| table[i % table.len()]).collect();
         let mut an = Analyzer::default();
         an.analyze(&buf, 48_000.0);
@@ -163,20 +163,107 @@ fn roughness_tilts_brighter() {
 #[test]
 fn filtered_partials_shrink_above_the_cutoff() {
     use cymatik::dsp::filter::FilterType;
-    use cymatik::dsp::form::{MAX_FORM_PARTIALS, filtered_partials};
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, filtered_partials};
     use cymatik::dsp::voice::VoiceParams;
     // A low-pass at ~2× the fundamental leaves the low partials but shrinks the
-    // high ones — so the upper wave-lines get smaller.
+    // high ones — so the upper surface ripples get smaller.
     let v = VoiceParams {
         filter_type: FilterType::Low,
         cutoff_hz: 440.0,
         ..Default::default()
     };
-    let amps = filtered_partials(1.0, MAX_FORM_PARTIALS, (&v).into(), 220.0, SR);
+    let amps = filtered_partials(
+        Primitive::Pyramid,
+        1.0,
+        MAX_FORM_PARTIALS,
+        (&v).into(),
+        220.0,
+        SR,
+    );
     assert!(
         amps[0] > amps[MAX_FORM_PARTIALS - 1] * 3.0,
         "filter didn't tilt partials"
     );
+}
+
+// --- Primitive = timbre family (Phase F) ---
+
+/// Projects one wavetable cycle onto the `k`-th harmonic sine — the partial's
+/// amplitude in the table (no FFT needed).
+fn harmonic_projection(table: &[f32], k: usize) -> f32 {
+    let n = table.len() as f32;
+    2.0 / n
+        * table
+            .iter()
+            .enumerate()
+            .map(|(i, &s)| s * (std::f32::consts::TAU * k as f32 * i as f32 / n).sin())
+            .sum::<f32>()
+}
+
+#[test]
+fn box_wavetable_has_no_even_harmonics() {
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, wavetable_from_form};
+    // Hollow: the box family is odd harmonics only (the square family).
+    let table = wavetable_from_form(Primitive::Box, 1.0, MAX_FORM_PARTIALS);
+    for k in [2, 4, 6] {
+        assert!(
+            harmonic_projection(&table, k).abs() < 1e-3,
+            "even harmonic {k} present in a box wavetable"
+        );
+    }
+    for k in [1, 3, 5] {
+        assert!(
+            harmonic_projection(&table, k) > 0.01,
+            "odd harmonic {k} missing from a box wavetable"
+        );
+    }
+}
+
+#[test]
+fn sphere_wavetable_is_fundamental_dominant() {
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, wavetable_from_form};
+    // Pure/round: even at full roughness an orb's overtones stay well below
+    // its fundamental.
+    let table = wavetable_from_form(Primitive::Sphere, 1.0, MAX_FORM_PARTIALS);
+    let fundamental = harmonic_projection(&table, 1);
+    for k in 2..=MAX_FORM_PARTIALS {
+        assert!(
+            harmonic_projection(&table, k).abs() < fundamental * 0.5,
+            "overtone {k} rivals an orb's fundamental"
+        );
+    }
+}
+
+#[test]
+fn pyramid_wavetable_has_all_harmonics() {
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, wavetable_from_form};
+    // Bright: the pyramid family is all harmonics (the saw family).
+    let table = wavetable_from_form(Primitive::Pyramid, 1.0, MAX_FORM_PARTIALS);
+    for k in 2..=8 {
+        assert!(
+            harmonic_projection(&table, k) > 0.01,
+            "harmonic {k} missing from a pyramid wavetable"
+        );
+    }
+}
+
+#[test]
+fn filtered_partials_respect_the_family() {
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, filtered_partials};
+    use cymatik::dsp::voice::VoiceParams;
+    // The drawn ripples inherit the family: a box shell has no even orders.
+    let v = VoiceParams::default();
+    let amps = filtered_partials(
+        Primitive::Box,
+        1.0,
+        MAX_FORM_PARTIALS,
+        (&v).into(),
+        220.0,
+        SR,
+    );
+    assert_eq!(amps[1], 0.0);
+    assert_eq!(amps[3], 0.0);
+    assert!(amps[0] > 0.0 && amps[2] > 0.0);
 }
 
 #[test]

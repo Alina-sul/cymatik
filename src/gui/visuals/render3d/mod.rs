@@ -15,7 +15,7 @@ pub mod mesh;
 pub mod scene;
 
 use crate::colormap::ColorMap;
-use crate::dsp::form::{ToneShaping, envelope_hull, filtered_partials, lfo_sample};
+use crate::dsp::form::{Primitive, ToneShaping, envelope_hull, filtered_partials, lfo_sample};
 use crate::dsp::lfo::LfoTarget;
 use crate::dsp::stage::bin_freq;
 use crate::params::StageControl;
@@ -141,9 +141,10 @@ pub fn viewport(
         }
     }
 
-    // Rebuild the full line list: frame + grid in the accent, every bar in its
-    // pitch's map color at full brightness (the selected one gains an interior
-    // lattice), the playhead in the accent.
+    // Rebuild the full line list: frame + grid in the accent, every shape as
+    // its displaced shell in its pitch's map color at full brightness (the
+    // selected one gains its AABB outline + an interior lattice), the playhead
+    // in the accent.
     let accent_rgb = linear_rgb(accent);
     let mut vertices = Vec::with_capacity(VERTEX_CAPACITY);
     mesh::push_stage_lines(&mut vertices, accent_rgb);
@@ -151,11 +152,11 @@ pub fn viewport(
         let freq = bin_freq(scene::pitch_bin(s.center.y));
         let rgb = colormap.color_for_freq(freq, SHAPE_BRIGHTNESS).to_u8();
         let c = linear_rgb(Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
-        // The form IS the shape's voice: one wave-line per partial, each the
-        // k-th harmonic at its filtered amplitude, sharpened by drive, shaped
+        // The form IS the shape's voice: the primitive's shell rippled by its
+        // partials, each at its filtered amplitude, sharpened by drive, shaped
         // by the envelope hull. The LFO animates the form the way it modulates
-        // the sound — amp = the form dips (tremolo), pitch = the humps stretch,
-        // filter = the upper lines swell. The box dims to a faint frame.
+        // the sound — amp = the whole form breathes/dips (tremolo), pitch =
+        // the ripples stretch, filter = the upper ripples swell.
         let alpha = if s.muted { MUTED_ALPHA } else { 1.0 };
         let partials = s.partials();
         // One shared definition of what the LFO does, so the form animates by
@@ -168,33 +169,35 @@ pub fn viewport(
             cutoff_hz: s.voice.cutoff_hz * m.cutoff_ratio,
             ..ToneShaping::from(&s.voice)
         };
-        let mut amps = filtered_partials(s.roughness, partials, tone, freq, sample_rate);
-        for a in amps.iter_mut() {
-            *a *= m.amp_scale;
-        }
+        let amps = filtered_partials(s.primitive, s.roughness, partials, tone, freq, sample_rate);
         let hull = envelope_hull(&s.voice);
-        mesh::push_box_lines(
+        mesh::push_primitive_shell(
             &mut vertices,
+            s.primitive,
             s.center,
             s.half,
-            [c[0], c[1], c[2], alpha * 0.2],
-        );
-        mesh::push_harmonic_surface(
-            &mut vertices,
-            s.center,
-            s.half,
-            &amps,
-            partials,
-            &hull,
-            m.pitch_ratio,
-            s.voice.drive,
+            &mesh::SurfaceMotion {
+                amps: &amps,
+                count: partials,
+                hull: &hull,
+                cycle_scale: m.pitch_ratio,
+                breath: m.amp_scale,
+                drive: s.voice.drive,
+            },
             [c[0], c[1], c[2], alpha],
         );
         if view.scene.selected == Some(i) {
+            // The AABB outline is the resize affordance (the ⌥-drag bounds);
+            // the lattice marks the selection inside it.
+            mesh::push_box_lines(&mut vertices, s.center, s.half, [c[0], c[1], c[2], 0.35]);
             mesh::push_selection_mesh(&mut vertices, s.center, s.half, c);
         }
     }
     mesh::push_playhead_lines(&mut vertices, view.playhead, accent_rgb);
+    // The buffer is allocated at VERTEX_CAPACITY once; an oversized
+    // write_buffer would panic in wgpu, so guard the invariant here.
+    debug_assert!(vertices.len() <= VERTEX_CAPACITY);
+    vertices.truncate(VERTEX_CAPACITY);
 
     let uniforms = Uniforms {
         mvp: view.camera.view_proj(aspect).cols,
@@ -220,12 +223,19 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, sketch:
 
     ui.horizontal(|ui| {
         let at_cap = scene.shapes.len() >= scene::MAX_SHAPES;
-        if ui
-            .add_enabled(!at_cap, egui::Button::new("+ shape"))
-            .on_hover_text("place a shape on the stage")
-            .clicked()
-        {
-            scene.add_bar();
+        // The palette: each primitive is a base timbre family.
+        for (label, primitive, hint) in [
+            ("+ ● orb", Primitive::Sphere, "pure, round tone"),
+            ("+ ■ box", Primitive::Box, "hollow — odd harmonics"),
+            ("+ ▲ pyramid", Primitive::Pyramid, "bright — all harmonics"),
+        ] {
+            if ui
+                .add_enabled(!at_cap, egui::Button::new(label))
+                .on_hover_text(hint)
+                .clicked()
+            {
+                scene.add_bar(primitive);
+            }
         }
         if ui
             .add_enabled(!scene.shapes.is_empty(), egui::Button::new("clear"))
@@ -428,11 +438,12 @@ struct StageResources {
     vertex_buf: wgpu::Buffer,
 }
 
-/// Vertex capacity of `vertex_buf`: the stage frame, every shape as a 12-edge
-/// wireframe box plus its waveform trace, one selection lattice, and the
-/// playhead plane's outline.
+/// Vertex capacity of `vertex_buf`: the stage frame, every shape's displaced
+/// shell (sized for the largest primitive), the selected shape's AABB outline
+/// (24 vertices) + selection lattice, and the playhead plane's outline.
 const VERTEX_CAPACITY: usize = mesh::STAGE_VERTICES
-    + scene::MAX_SHAPES * (24 + mesh::WAVE_VERTICES)
+    + scene::MAX_SHAPES * mesh::SHELL_VERTICES_MAX
+    + 24
     + mesh::SELECTION_MESH_VERTICES
     + mesh::PLAYHEAD_VERTICES;
 
