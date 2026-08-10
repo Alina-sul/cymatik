@@ -34,9 +34,11 @@ in the same spirit as the hand-written DSP.
   **solid triangle list** (`push_primitive_solid` — the same displaced
   surface as a lit quad grid whose per-vertex normals come from grid
   neighbors, plus `push_handle_octahedron`, the resize handles). Both
-  surfaces are displaced along their normals by the hand sculpt plus
-  `ripple_profile` (harmonic ripples × envelope hull, sharpened by drive,
-  breathing with the amp LFO). The unit-space budget
+  surfaces are displaced along their normals by the hand sculpt plus the
+  sound ripples (`ripple_bases` + `ShellFrame::ripple_at`: harmonic `k` = `k`
+  humps along the length × `cos(k·θ)` lobes around the cross-section, tapered
+  so poles/apexes stay pinned; × the envelope hull at literal loop time,
+  sharpened by drive, breathing with the amp LFO). The unit-space budget
   `q·BASE_SHARE + n̂·(SCULPT_SHARE·s(u,t) + RIPPLE_SHARE·d(u))` (shares sum
   ≤ 1) keeps both provably inside the shape's AABB; the solid sits at
   `SOLID_INSET` of the offset so the wires ride just above it without

@@ -187,5 +187,13 @@ moving on.
   solid (interior lattice removed). **Resize = drag handles**: six octahedra on the
   selected shape's AABB faces (`Ray::closest_axis_param` + `Shape::resize_axis`, one
   truth shared with ⌥-drag; X still scales the envelope, Z the partials).
-- **Next candidates:** literal loop-time envelope · angular ripple lobes.
-  (see `docs/visual-sound-mapping.md` §Planned.)
+- **Phase I (literal envelope + angular lobes) — done.** The last two planned mappings:
+  `envelope_hull(voice, note_secs)` draws the **gated envelope at real loop time**
+  (note seconds = X-span × loop length; A→D→S inside the span, release rings past the
+  right edge — `dsp/form.rs` `adsr_gated`); and **angular ripple lobes** — harmonic `k`
+  displaces in `cos(k·θ)` standing-wave lobes around the cross-section as well as `k`
+  humps along the length (`mesh.rs` `ripple_bases` + `ShellFrame::ripple_at`, tapered by
+  the section radius so sphere poles / the pyramid apex stay pinned).
+- **Next:** no planned mappings left (`docs/visual-sound-mapping.md` §Planned is empty) —
+  future work is new scope, e.g. save/load a stage, WAV export (`hound` is staged), or
+  richer lighting.

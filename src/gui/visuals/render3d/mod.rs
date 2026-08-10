@@ -251,7 +251,10 @@ pub fn viewport(
             ..ToneShaping::from(&s.voice)
         };
         let amps = filtered_partials(s.primitive, s.roughness, partials, tone, freq, sample_rate);
-        let hull = envelope_hull(&s.voice);
+        // Literal loop time: the note's real duration is its X-span fraction
+        // of the loop, so the hull draws the envelope at true seconds.
+        let note_secs = s.half.x / mesh::HALF_X * ctl.loop_secs;
+        let hull = envelope_hull(&s.voice, note_secs);
         let motion = mesh::SurfaceMotion {
             amps: &amps,
             count: partials,

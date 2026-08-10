@@ -400,3 +400,60 @@ fn a_flat_field_adds_nothing() {
     assert!(flat.is_flat());
     assert!(sculpt_partials(&flat).iter().all(|&a| a == 0.0));
 }
+
+// --- Literal loop-time envelope hull (Phase I) ---
+
+#[test]
+fn the_hull_is_the_gated_envelope_at_real_seconds() {
+    use cymatik::dsp::form::envelope_hull;
+    let voice = VoiceParams {
+        adsr: cymatik::dsp::env::AdsrParams {
+            attack: 1.0,
+            decay: 0.5,
+            sustain: 0.6,
+            release: 0.3,
+        },
+        ..Default::default()
+    };
+    // A note shorter than its attack never reaches full level: the hull is a
+    // monotonic rise ending mid-attack.
+    let short = envelope_hull(&voice, 0.5);
+    assert!(short[0] < 1e-3);
+    assert!(short.windows(2).all(|w| w[1] >= w[0]), "rise not monotonic");
+    let end = *short.last().unwrap();
+    assert!((end - 0.5).abs() < 0.01, "0.5 s into a 1 s attack ≈ 0.5");
+
+    // A long note peaks early (the 1 s attack is a sliver of 8 s) and then
+    // sits at sustain to the very end — release rings *after* the span, so
+    // no fade is drawn inside it.
+    let long = envelope_hull(&voice, 8.0);
+    let peak = long.iter().cloned().fold(0.0f32, f32::max);
+    assert!(peak > 0.99, "attack should reach full level");
+    let peak_at = long.iter().position(|&v| v > 0.99).unwrap();
+    assert!(
+        (peak_at as f32) < long.len() as f32 * 0.15,
+        "a 1 s attack on an 8 s note peaks in the first eighth"
+    );
+    assert!((long.last().unwrap() - 0.6).abs() < 1e-3, "ends at sustain");
+}
+
+#[test]
+fn a_longer_note_squeezes_the_attack_to_its_edge() {
+    use cymatik::dsp::form::envelope_hull;
+    let voice = VoiceParams {
+        adsr: cymatik::dsp::env::AdsrParams {
+            attack: 0.5,
+            decay: 0.2,
+            sustain: 0.7,
+            release: 0.2,
+        },
+        ..Default::default()
+    };
+    // The same envelope occupies a smaller fraction of a longer note — the
+    // point of literal loop time (a proportional hull would look identical).
+    let frac_at_full = |secs: f32| {
+        let hull = envelope_hull(&voice, secs);
+        hull.iter().position(|&v| v > 0.99).unwrap() as f32 / hull.len() as f32
+    };
+    assert!(frac_at_full(4.0) < 0.5 * frac_at_full(1.0));
+}

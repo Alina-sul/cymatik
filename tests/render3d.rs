@@ -1028,3 +1028,83 @@ fn nearest_surface_anchor_finds_the_grabbed_point() {
     // The anchor point sits on the rest surface, inside the box.
     assert!(anchor.point.y > 0.0 && anchor.point.y <= half.y);
 }
+
+// --- Angular ripple lobes (Phase I) ---
+
+#[test]
+fn ripples_lobe_around_the_cross_section() {
+    // A single partial no longer displaces a whole cross-section uniformly:
+    // its cos(k·θ) lobes leave some perimeter positions at rest while others
+    // swing fully — so vertices sharing a length station differ.
+    let center = Vec3::new(0.0, 0.0, 0.0);
+    let half = Vec3::new(0.5, 0.3, 0.4);
+    let hull = [1.0f32; 8];
+    let sculpt = SculptField::default();
+    let build = |amps: &[f32; 12]| {
+        let mut out = Vec::new();
+        mesh::push_primitive_shell(
+            &mut out,
+            Primitive::Box,
+            center,
+            half,
+            &mesh::SurfaceMotion {
+                amps,
+                count: 1,
+                hull: &hull,
+                cycle_scale: 1.0,
+                breath: 1.0,
+                drive: 0.0,
+                sculpt: &sculpt,
+            },
+            [1.0; 4],
+        );
+        out
+    };
+    let rest = build(&[0.0; 12]);
+    let rippled = build(&{
+        let mut amps = [0.0; 12];
+        amps[0] = 1.0;
+        amps
+    });
+
+    // Group per-vertex deviations by their rest length station (x).
+    let mut groups: std::collections::BTreeMap<i32, Vec<f32>> = std::collections::BTreeMap::new();
+    for (a, b) in rippled.iter().zip(&rest) {
+        let dev = ((a.pos[0] - b.pos[0]).powi(2)
+            + (a.pos[1] - b.pos[1]).powi(2)
+            + (a.pos[2] - b.pos[2]).powi(2))
+        .sqrt();
+        groups
+            .entry((b.pos[0] * 1000.0).round() as i32)
+            .or_default()
+            .push(dev);
+    }
+    // Some station must hold both a near-rest vertex (a lobe's node) and a
+    // strongly displaced one (its antinode) — impossible with the old
+    // uniform-around-the-ring ripple.
+    let lobed = groups.values().any(|devs| {
+        let max = devs.iter().cloned().fold(0.0f32, f32::max);
+        let min = devs.iter().cloned().fold(f32::INFINITY, f32::min);
+        max > 0.02 && min < 0.1 * max
+    });
+    assert!(lobed, "no station shows both a lobe node and an antinode");
+}
+
+#[test]
+fn sphere_poles_stay_pinned_under_lobes() {
+    // The angular lobes taper with the cross-section radius, so the pole
+    // vertices of every longitude line coincide instead of fanning apart.
+    let center = Vec3::new(0.0, 0.0, 0.0);
+    let half = Vec3::new(0.5, 0.3, 0.4);
+    let v = worst_case_shell(Primitive::Sphere, center, half);
+    // Longitude lines come first: SPHERE_LONGS polylines of SHELL_U segments
+    // (2·SHELL_U vertices each); each starts at the −X pole.
+    let line_len = 2 * 96;
+    let first_pole = v[0].pos;
+    for l in 1..16 {
+        let pole = v[l * line_len].pos;
+        for (a, b) in pole.iter().zip(&first_pole) {
+            assert!((a - b).abs() < 1e-4, "pole vertices fan apart");
+        }
+    }
+}
