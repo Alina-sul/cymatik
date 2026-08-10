@@ -125,6 +125,26 @@ impl Shape {
         }
     }
 
+    /// Sets one half-extent to `new_half` (about the fixed center), carrying
+    /// that axis's sound coupling: X = length (scales the envelope), Y = pitch
+    /// span (visual), Z = depth (regenerates the partial count). One truth for
+    /// both resize paths — the handles and ⌥-drag.
+    pub fn resize_axis(&mut self, axis: usize, new_half: f32) {
+        let new_half = new_half.max(0.0);
+        match axis {
+            0 => self.resize_length(new_half),
+            1 => {
+                self.half.y = new_half;
+                self.clamp_to_stage();
+            }
+            _ => {
+                self.half.z = new_half;
+                self.clamp_to_stage();
+                self.refresh_wave();
+            }
+        }
+    }
+
     /// Clamps the shape so it lies fully inside the stage box.
     pub fn clamp_to_stage(&mut self) {
         self.half.x = self.half.x.clamp(HALF_RANGE.0, HALF_X);

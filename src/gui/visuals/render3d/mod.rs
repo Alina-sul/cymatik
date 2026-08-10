@@ -1,14 +1,19 @@
-//! The 3D stage viewport: a raw wgpu/WGSL wireframe stage rendered inside the
-//! egui pass via `egui_wgpu::CallbackTrait`, with a hand-written orbit camera
-//! and placeable shapes (Phase B1).
+//! The 3D stage viewport: raw wgpu/WGSL rendered inside the egui pass via
+//! `egui_wgpu::CallbackTrait`, with a hand-written orbit camera and placeable
+//! shapes drawn as lit solid shells with wire ripple detail (depth-tested —
+//! the pass carries the depth attachment `NativeOptions::depth_buffer` asks
+//! for).
 //!
 //! Input routing: drag on a shape moves it (in the time/pitch plane, or the
-//! floor plane with ⇧ held); drag on empty space orbits; scroll zooms; a click
-//! selects. The toolbar above the canvas adds, resizes, and deletes bars.
+//! floor plane with ⇧ held); dragging one of the selected shape's handles (or
+//! ⌥-dragging) resizes; ⌘-drag sculpts; drag on empty space orbits; scroll
+//! zooms; a click selects. The toolbar above the canvas adds and deletes
+//! shapes.
 //!
-//! GPU resources (pipeline + buffers) are created once at startup and stored in
-//! egui-wgpu's `callback_resources`; per frame the callback writes one small
-//! uniform plus the shapes' line vertices. The audio thread is never involved.
+//! GPU resources (pipelines + buffers) are created once at startup and stored
+//! in egui-wgpu's `callback_resources`; per frame the callback writes one
+//! small uniform plus the solid and line vertex lists. The audio thread is
+//! never involved.
 
 pub mod camera;
 pub mod mesh;
@@ -33,18 +38,34 @@ struct Uniforms {
 }
 
 /// Brightness passed to the color map for every bar (full swatch lightness —
-/// selection is marked by an interior lattice, not by dimming the rest).
+/// selection is marked by brightening the solid, not by dimming the rest).
 const SHAPE_BRIGHTNESS: f32 = 1.0;
 /// Contour alpha for a muted shape — faint, so it reads as present but silent.
 const MUTED_ALPHA: f32 = 0.3;
+/// Alpha of the wire shell drawn over a shape's solid — surface detail, not
+/// the body itself.
+const WIRE_DETAIL_ALPHA: f32 = 0.35;
+/// How much brighter the selected shape's solid draws (rgb multiplier).
+const SELECTED_BRIGHTEN: f32 = 1.25;
 /// Sculpt brush strength per screen point of drag along the surface normal.
 const SCULPT_SENSITIVITY: f32 = 0.01;
+/// The depth format the stage pipelines expect. Must stay in sync with
+/// `NativeOptions::depth_buffer = 24` in `gui::run` — egui-wgpu maps 24 bits
+/// to this format and doesn't expose it back at runtime.
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
+/// Radius of a resize handle's octahedron (world units).
+const HANDLE_R: f32 = 0.06;
+/// Gap between a shape's AABB face and its resize handle.
+const HANDLE_OFFSET: f32 = 0.10;
+/// Extra pick slop around a handle (multiplies [`HANDLE_R`]).
+const HANDLE_PICK_SLOP: f32 = 1.8;
 
-/// An in-progress drag on a shape: either a move/resize in a plane, or a
-/// sculpt stroke on the surface (⌘).
+/// An in-progress drag on a shape: a move/resize in a plane, a sculpt stroke
+/// on the surface (⌘), or a stretch of one axis by its resize handle.
 enum Drag {
     Move(DragMove),
     Sculpt(DragSculpt),
+    Handle(DragHandle),
 }
 
 /// An in-progress shape drag: which shape, the plane it acts in (`axis =
@@ -75,6 +96,43 @@ struct DragSculpt {
     screen_dir: Vec2,
 }
 
+/// An in-progress handle drag: which shape and which axis the grabbed handle
+/// stretches. The new half-extent tracks the pointer's closest point on that
+/// axis (minus the handle's standoff, so nothing jumps at grab).
+struct DragHandle {
+    index: usize,
+    axis: usize,
+}
+
+/// The six resize-handle positions for a shape: one per AABB face, standing
+/// [`HANDLE_OFFSET`] off it, tagged with the axis each stretches.
+fn handle_centers(shape: &scene::Shape) -> [(usize, Vec3); 6] {
+    let c = shape.center;
+    let h = shape.half;
+    [
+        (0, Vec3::new(c.x + h.x + HANDLE_OFFSET, c.y, c.z)),
+        (0, Vec3::new(c.x - h.x - HANDLE_OFFSET, c.y, c.z)),
+        (1, Vec3::new(c.x, c.y + h.y + HANDLE_OFFSET, c.z)),
+        (1, Vec3::new(c.x, c.y - h.y - HANDLE_OFFSET, c.z)),
+        (2, Vec3::new(c.x, c.y, c.z + h.z + HANDLE_OFFSET)),
+        (2, Vec3::new(c.x, c.y, c.z - h.z - HANDLE_OFFSET)),
+    ]
+}
+
+/// The axis of the handle `ray` hits on `shape`, if any (nearest hit wins).
+fn pick_handle(shape: &scene::Shape, ray: &Ray) -> Option<usize> {
+    let slop = Vec3::new(
+        HANDLE_R * HANDLE_PICK_SLOP,
+        HANDLE_R * HANDLE_PICK_SLOP,
+        HANDLE_R * HANDLE_PICK_SLOP,
+    );
+    handle_centers(shape)
+        .iter()
+        .filter_map(|&(axis, pos)| ray.hit_box(pos, slop).map(|t| (axis, t)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(axis, _)| axis)
+}
+
 /// GUI-side viewport state: the orbit camera, the placed shapes, and whether
 /// the wgpu resources exist (false under the glow fallback renderer).
 #[derive(Default)]
@@ -89,6 +147,8 @@ pub struct StageView {
     last_time: f32,
     /// The shape drag in progress, if any (`None` while orbiting).
     drag: Option<Drag>,
+    /// The resize-handle axis under the pointer this frame (drawn brighter).
+    hover_handle: Option<usize>,
     available: bool,
 }
 
@@ -161,12 +221,13 @@ pub fn viewport(
         }
     }
 
-    // Rebuild the full line list: frame + grid in the accent, every shape as
-    // its displaced shell in its pitch's map color at full brightness (the
-    // selected one gains its AABB outline + an interior lattice), the playhead
-    // in the accent.
+    // Rebuild both vertex lists: the line list (frame + grid in the accent,
+    // each shape's wire shell as ripple detail, the playhead) and the solid
+    // list (each unmuted shape's lit shell — the selected one brighter — plus
+    // its resize handles).
     let accent_rgb = linear_rgb(accent);
     let mut vertices = Vec::with_capacity(VERTEX_CAPACITY);
+    let mut solids = Vec::with_capacity(SOLID_VERTEX_CAPACITY);
     mesh::push_stage_lines(&mut vertices, accent_rgb);
     for (i, s) in view.scene.shapes.iter().enumerate() {
         let freq = bin_freq(scene::pitch_bin(s.center.y));
@@ -177,7 +238,7 @@ pub fn viewport(
         // by the envelope hull. The LFO animates the form the way it modulates
         // the sound — amp = the whole form breathes/dips (tremolo), pitch =
         // the ripples stretch, filter = the upper ripples swell.
-        let alpha = if s.muted { MUTED_ALPHA } else { 1.0 };
+        let selected = view.scene.selected == Some(i);
         let partials = s.partials();
         // One shared definition of what the LFO does, so the form animates by
         // exactly what the voice is modulated by (`LfoTarget::modulation`).
@@ -191,44 +252,89 @@ pub fn viewport(
         };
         let amps = filtered_partials(s.primitive, s.roughness, partials, tone, freq, sample_rate);
         let hull = envelope_hull(&s.voice);
-        mesh::push_primitive_shell(
-            &mut vertices,
-            s.primitive,
-            s.center,
-            s.half,
-            &mesh::SurfaceMotion {
-                amps: &amps,
-                count: partials,
-                hull: &hull,
-                cycle_scale: m.pitch_ratio,
-                breath: m.amp_scale,
-                drive: s.voice.drive,
-                sculpt: &s.sculpt,
-            },
-            [c[0], c[1], c[2], alpha],
-        );
-        if view.scene.selected == Some(i) {
-            // The AABB outline is the resize affordance — shown only while ⌥
-            // (the resize modifier) is held, so the eye sees clay, not a cage;
-            // the lattice marks the selection.
-            if ui.input(|inp| inp.modifiers.alt) {
+        let motion = mesh::SurfaceMotion {
+            amps: &amps,
+            count: partials,
+            hull: &hull,
+            cycle_scale: m.pitch_ratio,
+            breath: m.amp_scale,
+            drive: s.voice.drive,
+            sculpt: &s.sculpt,
+        };
+        if s.muted {
+            // Muted = a hollow ghost: the wire shell alone, faint.
+            mesh::push_primitive_shell(
+                &mut vertices,
+                s.primitive,
+                s.center,
+                s.half,
+                &motion,
+                [c[0], c[1], c[2], MUTED_ALPHA],
+            );
+        } else {
+            // The solid body (brighter when selected), then its wire shell
+            // drawn faintly on top as the ripple detail.
+            let lift = if selected { SELECTED_BRIGHTEN } else { 1.0 };
+            let body = [
+                (c[0] * lift).min(1.0),
+                (c[1] * lift).min(1.0),
+                (c[2] * lift).min(1.0),
+                1.0,
+            ];
+            mesh::push_primitive_solid(&mut solids, s.primitive, s.center, s.half, &motion, body);
+            mesh::push_primitive_shell(
+                &mut vertices,
+                s.primitive,
+                s.center,
+                s.half,
+                &motion,
+                [c[0], c[1], c[2], WIRE_DETAIL_ALPHA],
+            );
+        }
+        if selected {
+            // The AABB outline is the resize bounds — shown while ⌥ (the
+            // resize modifier) is held or a handle is being dragged, so the
+            // eye sees clay, not a cage.
+            let handle_drag = matches!(view.drag, Some(Drag::Handle(_)));
+            if handle_drag || ui.input(|inp| inp.modifiers.alt) {
                 mesh::push_box_lines(&mut vertices, s.center, s.half, [c[0], c[1], c[2], 0.35]);
             }
-            mesh::push_selection_mesh(&mut vertices, s.center, s.half, c);
+            // The resize handles: one per face, the hovered/dragged axis
+            // brighter.
+            let active_axis = match view.drag {
+                Some(Drag::Handle(ref h)) => Some(h.axis),
+                _ => view.hover_handle,
+            };
+            for (axis, pos) in handle_centers(s) {
+                let lift = if active_axis == Some(axis) { 1.4 } else { 1.0 };
+                let hc = [
+                    (accent_rgb[0] * lift).min(1.0),
+                    (accent_rgb[1] * lift).min(1.0),
+                    (accent_rgb[2] * lift).min(1.0),
+                    1.0,
+                ];
+                mesh::push_handle_octahedron(&mut solids, pos, HANDLE_R, hc);
+            }
         }
     }
     mesh::push_playhead_lines(&mut vertices, view.playhead, accent_rgb);
-    // The buffer is allocated at VERTEX_CAPACITY once; an oversized
+    // The buffers are allocated at their capacities once; an oversized
     // write_buffer would panic in wgpu, so guard the invariant here.
     debug_assert!(vertices.len() <= VERTEX_CAPACITY);
+    debug_assert!(solids.len() <= SOLID_VERTEX_CAPACITY);
     vertices.truncate(VERTEX_CAPACITY);
+    solids.truncate(SOLID_VERTEX_CAPACITY);
 
     let uniforms = Uniforms {
         mvp: view.camera.view_proj(aspect).cols,
     };
     ui.painter().add(egui_wgpu::Callback::new_paint_callback(
         rect,
-        StageCallback { uniforms, vertices },
+        StageCallback {
+            uniforms,
+            vertices,
+            solids,
+        },
     ));
 }
 
@@ -340,12 +446,10 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, sketch:
             }
             duplicate = ui.button("duplicate").clicked();
             delete = ui.button("delete").clicked();
-            ui.weak("size + sound: right panel · ⌥drag = resize · ⌘drag = sculpt");
+            ui.weak("drag ● = resize (or ⌥drag) · ⌘drag = sculpt · sound: right panel");
         });
     } else {
-        ui.weak(
-            "drag = move (⇧ floor) · ⌥drag = resize (⇧⌥ = depth) · ⌘drag = sculpt · space = orbit",
-        );
+        ui.weak("drag = move (⇧ floor) · drag ● = resize · ⌘drag = sculpt · space = orbit");
     }
     if duplicate {
         scene.duplicate_selected();
@@ -386,47 +490,61 @@ fn handle_input(
         let ray = ray_at(pos);
         let (shift, alt, command) =
             ui.input(|i| (i.modifiers.shift, i.modifiers.alt, i.modifiers.command));
-        view.drag = view.scene.pick(&ray).and_then(|index| {
-            view.scene.selected = Some(index);
-            let s = view.scene.shapes[index];
-            // ⌘ = sculpt the surface (wins over the other modifiers).
-            if command {
-                let hit = ray.hit_box(s.center, s.half)?;
-                let anchor =
-                    mesh::nearest_surface_anchor(s.primitive, s.center, s.half, ray.at(hit));
-                return Some(Drag::Sculpt(DragSculpt {
-                    index,
-                    u: anchor.u,
-                    t: anchor.t,
-                    screen_dir: screen_direction(&cam, aspect, rect, anchor.point, anchor.normal),
-                }));
-            }
-            // ⇧ = the floor plane (time × depth); plain = the "wall" (time ×
-            // pitch). ⌥ makes the drag resize instead of move. So: ⌥ resizes
-            // length + pitch-span; ⇧⌥ resizes length + depth (partials).
-            let axis = if shift { 1 } else { 2 };
-            let value = if axis == 1 { s.center.y } else { s.center.z };
-            ray.hit_axis_plane(axis, value).map(|grab| {
-                // Keep the drag relative to where the shape was grabbed so it
-                // doesn't jump: for resize, offset = half − |grab − center| on
-                // the plane's second axis (depth on the floor, pitch on wall).
-                let offset = if alt {
-                    let ox = s.half.x - (grab.x - s.center.x).abs();
-                    if axis == 1 {
-                        Vec3::new(ox, 0.0, s.half.z - (grab.z - s.center.z).abs())
+        // The selected shape's resize handles get first grab at the pointer —
+        // they sit outside the shape's box, so this never shadows a shape.
+        let on_handle = view.scene.selected.and_then(|index| {
+            pick_handle(&view.scene.shapes[index], &ray)
+                .map(|axis| Drag::Handle(DragHandle { index, axis }))
+        });
+        view.drag = on_handle.or_else(|| {
+            view.scene.pick(&ray).and_then(|index| {
+                view.scene.selected = Some(index);
+                let s = view.scene.shapes[index];
+                // ⌘ = sculpt the surface (wins over the other modifiers).
+                if command {
+                    let hit = ray.hit_box(s.center, s.half)?;
+                    let anchor =
+                        mesh::nearest_surface_anchor(s.primitive, s.center, s.half, ray.at(hit));
+                    return Some(Drag::Sculpt(DragSculpt {
+                        index,
+                        u: anchor.u,
+                        t: anchor.t,
+                        screen_dir: screen_direction(
+                            &cam,
+                            aspect,
+                            rect,
+                            anchor.point,
+                            anchor.normal,
+                        ),
+                    }));
+                }
+                // ⇧ = the floor plane (time × depth); plain = the "wall" (time ×
+                // pitch). ⌥ makes the drag resize instead of move. So: ⌥ resizes
+                // length + pitch-span; ⇧⌥ resizes length + depth (partials).
+                let axis = if shift { 1 } else { 2 };
+                let value = if axis == 1 { s.center.y } else { s.center.z };
+                ray.hit_axis_plane(axis, value).map(|grab| {
+                    // Keep the drag relative to where the shape was grabbed so it
+                    // doesn't jump: for resize, offset = half − |grab − center| on
+                    // the plane's second axis (depth on the floor, pitch on wall).
+                    let offset = if alt {
+                        let ox = s.half.x - (grab.x - s.center.x).abs();
+                        if axis == 1 {
+                            Vec3::new(ox, 0.0, s.half.z - (grab.z - s.center.z).abs())
+                        } else {
+                            Vec3::new(ox, s.half.y - (grab.y - s.center.y).abs(), 0.0)
+                        }
                     } else {
-                        Vec3::new(ox, s.half.y - (grab.y - s.center.y).abs(), 0.0)
-                    }
-                } else {
-                    s.center - grab
-                };
-                Drag::Move(DragMove {
-                    index,
-                    axis,
-                    value,
-                    offset,
-                    center: s.center,
-                    resize: alt,
+                        s.center - grab
+                    };
+                    Drag::Move(DragMove {
+                        index,
+                        axis,
+                        value,
+                        offset,
+                        center: s.center,
+                        resize: alt,
+                    })
                 })
             })
         });
@@ -446,6 +564,18 @@ fn handle_input(
                 }
                 ui.output_mut(|o| o.cursor_icon = CursorIcon::Grabbing);
             }
+            Some(Drag::Handle(h)) => {
+                // Stretch one axis: the half-extent tracks the pointer's
+                // closest point on the axis line through the center, minus the
+                // handle's standoff so nothing jumps at grab.
+                if let Some(pos) = response.interact_pointer_pos()
+                    && let Some(shape) = view.scene.shapes.get_mut(h.index)
+                {
+                    let s = ray_at(pos).closest_axis_param(shape.center, h.axis);
+                    shape.resize_axis(h.axis, s.abs() - HANDLE_OFFSET);
+                }
+                ui.output_mut(|o| o.cursor_icon = CursorIcon::Grabbing);
+            }
             Some(Drag::Move(drag)) => {
                 if let Some(pos) = response.interact_pointer_pos()
                     && let Some(p) = ray_at(pos).hit_axis_plane(drag.axis, drag.value)
@@ -458,13 +588,11 @@ fn handle_input(
                         // envelope); the plane's second axis sets pitch-span
                         // (wall) or depth → partials (floor).
                         shape.center = drag.center;
-                        shape.resize_length(((p.x - drag.center.x).abs() + drag.offset.x).max(0.0));
+                        shape.resize_axis(0, (p.x - drag.center.x).abs() + drag.offset.x);
                         if drag.axis == 1 {
-                            shape.half.z = ((p.z - drag.center.z).abs() + drag.offset.z).max(0.0);
-                            shape.clamp_to_stage();
-                            shape.refresh_wave(); // depth → number of partials
+                            shape.resize_axis(2, (p.z - drag.center.z).abs() + drag.offset.z);
                         } else {
-                            shape.half.y = ((p.y - drag.center.y).abs() + drag.offset.y).max(0.0);
+                            shape.resize_axis(1, (p.y - drag.center.y).abs() + drag.offset.y);
                         }
                     } else {
                         // Move in the plane only: the normal axis stays put.
@@ -490,6 +618,7 @@ fn handle_input(
         view.drag = None;
     }
 
+    view.hover_handle = None;
     if response.hovered() {
         // Read, not consumed: if this viewport ever moves inside a
         // `ScrollArea`, the scroll will drive both it and the zoom.
@@ -497,35 +626,49 @@ fn handle_input(
         if scroll != 0.0 {
             view.camera.zoom(-scroll);
         }
-        // Hint that shapes are grabbable.
-        if let Some(pos) = ui.input(|i| i.pointer.hover_pos())
-            && view.scene.pick(&ray_at(pos)).is_some()
-        {
-            ui.output_mut(|o| o.cursor_icon = CursorIcon::Grab);
+        // Hint that shapes (and the selected shape's handles) are grabbable.
+        if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
+            let ray = ray_at(pos);
+            view.hover_handle = view
+                .scene
+                .selected
+                .and_then(|i| pick_handle(&view.scene.shapes[i], &ray));
+            if view.hover_handle.is_some() || view.scene.pick(&ray).is_some() {
+                ui.output_mut(|o| o.cursor_icon = CursorIcon::Grab);
+            }
         }
     }
 }
 
 /// The long-lived GPU objects, created once and kept in `callback_resources`.
 struct StageResources {
+    /// The line pipeline (depth-tested, no depth writes).
     pipeline: wgpu::RenderPipeline,
+    /// The solid pipeline (depth-tested *and* -written; drawn first).
+    solid_pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     uniform_buf: wgpu::Buffer,
     /// The whole line list (frame + shapes + playhead), rewritten each frame.
     vertex_buf: wgpu::Buffer,
+    /// The solid list (shape bodies + resize handles), rewritten each frame.
+    solid_vertex_buf: wgpu::Buffer,
 }
 
-/// Vertex capacity of `vertex_buf`: the stage frame, every shape's displaced
+/// Vertex capacity of `vertex_buf`: the stage frame, every shape's wire
 /// shell (sized for the largest primitive), the selected shape's AABB outline
-/// (24 vertices) + selection lattice, and the playhead plane's outline.
+/// (24 vertices), and the playhead plane's outline.
 const VERTEX_CAPACITY: usize = mesh::STAGE_VERTICES
     + scene::MAX_SHAPES * mesh::SHELL_VERTICES_MAX
     + 24
-    + mesh::SELECTION_MESH_VERTICES
     + mesh::PLAYHEAD_VERTICES;
 
+/// Vertex capacity of `solid_vertex_buf`: every shape's solid body (sized for
+/// the largest primitive) plus the selected shape's six resize handles.
+const SOLID_VERTEX_CAPACITY: usize =
+    scene::MAX_SHAPES * mesh::SOLID_VERTICES_MAX + 6 * mesh::HANDLE_VERTICES;
+
 impl StageResources {
-    /// Builds the line pipeline, the stage + shape vertex buffers, and the
+    /// Builds the line + solid pipelines, their vertex buffers, and the
     /// uniform.
     fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -568,12 +711,27 @@ impl StageResources {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let solid_vertex_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("stage solid vertices"),
+            size: (SOLID_VERTEX_CAPACITY * std::mem::size_of::<mesh::SolidVertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stage pipeline layout"),
             bind_group_layouts: &[Some(&bind_layout)],
             ..Default::default()
         });
+        // The pass now carries a depth attachment (`NativeOptions::
+        // depth_buffer`), so both pipelines must declare a matching state.
+        let depth_state = |write: bool, compare: wgpu::CompareFunction| wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(write),
+            depth_compare: Some(compare),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        };
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("stage pipeline"),
             layout: Some(&layout),
@@ -601,7 +759,42 @@ impl StageResources {
                 topology: wgpu::PrimitiveTopology::LineList,
                 ..Default::default()
             },
-            depth_stencil: None,
+            // Lines test against the solids (drawn first) but never write —
+            // LessEqual so wire detail sitting on a surface still passes.
+            depth_stencil: Some(depth_state(false, wgpu::CompareFunction::LessEqual)),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let solid_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("stage solid pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_solid"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<mesh::SolidVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4],
+                }],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_solid"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            // No culling: the shells are open surfaces seen from both sides.
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: Some(depth_state(true, wgpu::CompareFunction::Less)),
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
@@ -609,9 +802,11 @@ impl StageResources {
 
         Self {
             pipeline,
+            solid_pipeline,
             bind_group,
             uniform_buf,
             vertex_buf,
+            solid_vertex_buf,
         }
     }
 }
@@ -626,6 +821,8 @@ struct StageCallback {
     /// The frame's full line list (≤ `VERTEX_CAPACITY`, enforced by
     /// `MAX_SHAPES`).
     vertices: Vec<mesh::Vertex>,
+    /// The frame's solid list (≤ `SOLID_VERTEX_CAPACITY`).
+    solids: Vec<mesh::SolidVertex>,
 }
 
 impl egui_wgpu::CallbackTrait for StageCallback {
@@ -640,6 +837,7 @@ impl egui_wgpu::CallbackTrait for StageCallback {
         if let Some(res) = callback_resources.get::<StageResources>() {
             queue.write_buffer(&res.uniform_buf, 0, bytemuck::bytes_of(&self.uniforms));
             queue.write_buffer(&res.vertex_buf, 0, bytemuck::cast_slice(&self.vertices));
+            queue.write_buffer(&res.solid_vertex_buf, 0, bytemuck::cast_slice(&self.solids));
         }
         Vec::new()
     }
@@ -653,8 +851,12 @@ impl egui_wgpu::CallbackTrait for StageCallback {
         let Some(res) = callback_resources.get::<StageResources>() else {
             return;
         };
-        render_pass.set_pipeline(&res.pipeline);
         render_pass.set_bind_group(0, &res.bind_group, &[]);
+        // Solids first (they write depth), then the lines test against them.
+        render_pass.set_pipeline(&res.solid_pipeline);
+        render_pass.set_vertex_buffer(0, res.solid_vertex_buf.slice(..));
+        render_pass.draw(0..self.solids.len() as u32, 0..1);
+        render_pass.set_pipeline(&res.pipeline);
         render_pass.set_vertex_buffer(0, res.vertex_buf.slice(..));
         render_pass.draw(0..self.vertices.len() as u32, 0..1);
     }

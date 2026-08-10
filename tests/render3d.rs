@@ -214,6 +214,37 @@ fn hit_axis_plane_finds_the_crossing() {
     assert!(ray.hit_axis_plane(0, 2.0).is_none());
 }
 
+#[test]
+fn closest_axis_param_tracks_the_pointer() {
+    // A ray straight down through x = 0.7 meets the X axis line through the
+    // origin closest at s = 0.7 — the half-extent a handle drag would set.
+    let ray = Ray {
+        origin: Vec3::new(0.7, 5.0, 0.0),
+        dir: Vec3::new(0.0, -1.0, 0.0),
+    };
+    assert!((ray.closest_axis_param(Vec3::new(0.0, 0.0, 0.0), 0) - 0.7).abs() < 1e-5);
+    // Offsetting the line's origin shifts the parameter accordingly.
+    assert!((ray.closest_axis_param(Vec3::new(0.5, 0.0, 0.0), 0) - 0.2).abs() < 1e-5);
+    // An oblique ray still lands on the closest point: from (2, 1, 0) toward
+    // -Y, closest to the X axis at s = 2.
+    let oblique = Ray {
+        origin: Vec3::new(2.0, 1.0, 0.5),
+        dir: Vec3::new(0.0, -1.0, 0.0),
+    };
+    assert!((oblique.closest_axis_param(Vec3::new(0.0, 0.0, 0.0), 0) - 2.0).abs() < 1e-5);
+}
+
+#[test]
+fn closest_axis_param_parallel_ray_projects_the_origin() {
+    // A ray running along the axis has no unique closest point — the guard
+    // returns the projection of the ray's origin onto the axis line.
+    let ray = Ray {
+        origin: Vec3::new(3.0, 1.0, 0.0),
+        dir: Vec3::new(1.0, 0.0, 0.0),
+    };
+    assert!((ray.closest_axis_param(Vec3::new(0.0, 0.0, 0.0), 0) - 3.0).abs() < 1e-5);
+}
+
 // --- Scene (Phase B1) ---
 
 #[test]
@@ -368,20 +399,24 @@ fn a_higher_bar_lands_at_a_higher_pitch() {
 }
 
 #[test]
-fn selection_mesh_stays_inside_its_box_at_soft_alpha() {
+fn handle_octahedron_matches_its_constant_and_radius() {
     let center = Vec3::new(0.3, -0.2, 0.1);
-    let half = Vec3::new(0.4, 0.15, 0.2);
+    let r = 0.06;
     let mut v = Vec::new();
-    mesh::push_selection_mesh(&mut v, center, half, [0.2, 0.9, 0.5]);
-    assert_eq!(v.len(), mesh::SELECTION_MESH_VERTICES);
+    mesh::push_handle_octahedron(&mut v, center, r, [1.0, 1.0, 1.0, 1.0]);
+    assert_eq!(v.len(), mesh::HANDLE_VERTICES);
+    assert_eq!(v.len() % 3, 0, "handle is not a triangle list");
     for vert in &v {
-        let [x, y, z] = vert.pos;
-        assert!((x - center.x).abs() <= half.x + 1e-5);
-        assert!((y - center.y).abs() <= half.y + 1e-5);
-        assert!((z - center.z).abs() <= half.z + 1e-5);
-        // Softer than the contour so the outline stays crisp.
-        assert!(vert.color[3] > 0.0 && vert.color[3] < 1.0);
-        assert_eq!(vert.color[..3], [0.2, 0.9, 0.5]);
+        // Every octahedron vertex is a tip: exactly `r` from the center, on
+        // an axis; its normal is unit length.
+        let d = Vec3::new(
+            vert.pos[0] - center.x,
+            vert.pos[1] - center.y,
+            vert.pos[2] - center.z,
+        );
+        assert!((d.dot(d).sqrt() - r).abs() < 1e-6);
+        let n = Vec3::new(vert.normal[0], vert.normal[1], vert.normal[2]);
+        assert!((n.dot(n).sqrt() - 1.0).abs() < 1e-5);
     }
 }
 
@@ -501,6 +536,36 @@ fn resizing_length_stretches_the_envelope_with_it() {
         .adsr
         .sustain
     );
+}
+
+#[test]
+fn resize_axis_carries_each_axis_coupling() {
+    // One entry point for both resize paths (handles + ⌥-drag): X scales the
+    // envelope, Y is purely visual, Z regenerates the wavetable's partials.
+    let mut shape = Shape::new(
+        Primitive::Pyramid,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.4, 0.1, 0.1),
+    );
+    shape.voice.adsr.attack = 0.1;
+    shape.resize_axis(0, 0.8);
+    assert!((shape.half.x - 0.8).abs() < 1e-5);
+    assert!((shape.voice.adsr.attack - 0.2).abs() < 1e-5, "X → envelope");
+
+    shape.resize_axis(1, 0.5);
+    assert!((shape.half.y - 0.5).abs() < 1e-5);
+
+    let before = shape.voice.wavetable;
+    let partials_before = shape.partials();
+    shape.resize_axis(2, HALF_Z);
+    assert!(shape.partials() > partials_before, "Z → more partials");
+    assert!(shape.voice.wavetable != before, "Z → wavetable regenerated");
+
+    // Clamps hold: a negative or oversized request stays inside the stage.
+    shape.resize_axis(1, -1.0);
+    assert!(shape.half.y >= 0.0);
+    shape.resize_axis(0, 100.0);
+    assert!(shape.half.x <= HALF_X);
 }
 
 // --- Sketch: play a note → a shape (Phase E) ---
@@ -666,6 +731,107 @@ fn shell_mesh_is_an_even_line_list_matching_its_constant() {
         assert_eq!(v.len() % 2, 0, "{primitive:?} shell is not a line list");
         assert_eq!(v.len(), expected, "{primitive:?} shell size drifted");
         assert!(v.len() <= mesh::SHELL_VERTICES_MAX);
+    }
+}
+
+/// The worst-case motion as a solid mesh (same extremes as `worst_case_shell`).
+fn worst_case_solid(primitive: Primitive, center: Vec3, half: Vec3) -> Vec<mesh::SolidVertex> {
+    let amps = [5.0f32; 12];
+    let hull = [1.0f32; 8];
+    let sculpt = saturated_sculpt();
+    let mut v = Vec::new();
+    mesh::push_primitive_solid(
+        &mut v,
+        primitive,
+        center,
+        half,
+        &mesh::SurfaceMotion {
+            amps: &amps,
+            count: amps.len(),
+            hull: &hull,
+            cycle_scale: 1.0,
+            breath: 1.0,
+            drive: 1.0,
+            sculpt: &sculpt,
+        },
+        [1.0, 1.0, 1.0, 1.0],
+    );
+    v
+}
+
+#[test]
+fn solid_mesh_stays_inside_the_box() {
+    // The solid sits at an inset of the wire shell's displacement, so the
+    // same containment must hold under the same extremes.
+    let center = Vec3::new(0.3, -0.2, 0.1);
+    let half = Vec3::new(0.5, 0.3, 0.4);
+    for primitive in [Primitive::Sphere, Primitive::Box, Primitive::Pyramid] {
+        for vert in worst_case_solid(primitive, center, half) {
+            let [x, y, z] = vert.pos;
+            assert!(
+                (x - center.x).abs() <= half.x + 1e-4
+                    && (y - center.y).abs() <= half.y + 1e-4
+                    && (z - center.z).abs() <= half.z + 1e-4,
+                "{primitive:?} solid vertex ({x}, {y}, {z}) escapes the box"
+            );
+        }
+    }
+}
+
+#[test]
+fn solid_mesh_is_a_triangle_list_matching_its_constant() {
+    let center = Vec3::new(0.0, 0.0, 0.0);
+    let half = Vec3::new(0.5, 0.3, 0.4);
+    for (primitive, expected) in [
+        (Primitive::Sphere, mesh::SPHERE_SOLID_VERTICES),
+        (Primitive::Box, mesh::BOX_SOLID_VERTICES),
+        (Primitive::Pyramid, mesh::PYRAMID_SOLID_VERTICES),
+    ] {
+        let v = worst_case_solid(primitive, center, half);
+        assert_eq!(v.len() % 3, 0, "{primitive:?} solid is not a triangle list");
+        assert_eq!(v.len(), expected, "{primitive:?} solid size drifted");
+        assert!(v.len() <= mesh::SOLID_VERTICES_MAX);
+    }
+}
+
+#[test]
+fn solid_normals_are_unit_length_and_point_outward() {
+    // On a plain rest sphere (no ripples, no sculpt) every normal must be
+    // unit length and leave the shape — positive dot with the radial
+    // direction from the center.
+    let center = Vec3::new(0.2, -0.1, 0.3);
+    let half = Vec3::new(0.5, 0.3, 0.4);
+    let amps = [0.0f32; 12];
+    let hull = [1.0f32; 8];
+    let sculpt = SculptField::default();
+    let mut v = Vec::new();
+    mesh::push_primitive_solid(
+        &mut v,
+        Primitive::Sphere,
+        center,
+        half,
+        &mesh::SurfaceMotion {
+            amps: &amps,
+            count: 1,
+            hull: &hull,
+            cycle_scale: 1.0,
+            breath: 1.0,
+            drive: 0.0,
+            sculpt: &sculpt,
+        },
+        [1.0, 1.0, 1.0, 1.0],
+    );
+    for vert in &v {
+        let n = Vec3::new(vert.normal[0], vert.normal[1], vert.normal[2]);
+        assert!((n.dot(n).sqrt() - 1.0).abs() < 1e-4, "normal not unit");
+        let radial = Vec3::new(
+            vert.pos[0] - center.x,
+            vert.pos[1] - center.y,
+            vert.pos[2] - center.z,
+        );
+        if radial.dot(radial).sqrt() > 1e-3 {
+            assert!(n.dot(radial) > 0.0, "normal points into the sphere");
+        }
     }
 }
 

@@ -47,6 +47,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]),
         // The stage viewport (Phase B) renders raw wgpu inside the egui pass.
         renderer: eframe::Renderer::Wgpu,
+        // Give the egui pass a depth attachment so the stage's solid shells
+        // depth-test. Must stay in sync with `render3d::DEPTH_FORMAT`
+        // (egui-wgpu maps 24 bits → Depth24Plus and doesn't expose it back).
+        depth_buffer: 24,
         ..Default::default()
     };
     eframe::run_native(
