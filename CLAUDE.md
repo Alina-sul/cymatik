@@ -178,5 +178,14 @@ moving on.
   via `nearest_surface_anchor` (chart-grid nearest to the pick ray's AABB hit); pull/push
   sign follows the surface normal's on-screen direction. Form group gains `smooth`
   (relax); the selected shape's AABB outline shows only while ⌥ is held (clay, not cage).
-- **Next candidates:** literal loop-time envelope · angular ripple lobes · lit solid
-  shells. (see `docs/visual-sound-mapping.md` §Planned.)
+- **Phase H (full solids + handle resize) — done.** Shapes are **lit solid shells**: the
+  egui pass gains a depth attachment (`NativeOptions::depth_buffer = 24`, synced with
+  `render3d::DEPTH_FORMAT`), a second TriangleList pipeline (`mesh.rs`
+  `push_primitive_solid`: chart quad grids, per-vertex normals from grid neighbors,
+  fixed-key-light lambert in `stage.wgsl`), the wire shell drawn faintly on top as ripple
+  detail (`SOLID_INSET` beats z-fighting), muted = wireframe ghost, selection = brighter
+  solid (interior lattice removed). **Resize = drag handles**: six octahedra on the
+  selected shape's AABB faces (`Ray::closest_axis_param` + `Shape::resize_axis`, one
+  truth shared with ⌥-drag; X still scales the envelope, Z the partials).
+- **Next candidates:** literal loop-time envelope · angular ripple lobes.
+  (see `docs/visual-sound-mapping.md` §Planned.)

@@ -1,10 +1,18 @@
-//! Line-list geometry for the stage viewport: the wireframe stage box + floor
-//! grid, the displaced wireframe **shells** of placed shapes (a sphere, box,
-//! or pyramid surface rippled by the shape's sound), and the playhead plane.
-//! Since Phase B3 every vertex carries a full RGBA color (shapes are tinted by
-//! their pitch via the color map), so the whole list is rebuilt CPU-side each
-//! frame — a few tens of thousands of vertices with a full stage, still well
-//! inside one frame's budget.
+//! Geometry for the stage viewport, rebuilt CPU-side each frame (every vertex
+//! carries a full RGBA color — shapes are tinted by their pitch via the color
+//! map). Two lists feed two pipelines:
+//!
+//! - **Lines** (`Vertex`): the wireframe stage box + floor grid, each shape's
+//!   displaced wire **shell** (drawn faintly over its solid as ripple detail,
+//!   or alone when muted), and the playhead plane.
+//! - **Solids** (`SolidVertex`, since Phase H): each shape's lit **solid
+//!   shell** — the same displaced surface as a triangle grid with per-vertex
+//!   normals (derived from grid neighbors) — plus the resize handles. The
+//!   solid sits at [`SOLID_INSET`] of the displacement so the wires ride just
+//!   above it without z-fighting.
+//!
+//! ~150k solid vertices with a full 16-shape stage — still well inside one
+//! frame's budget on the GUI thread.
 
 use super::camera::Vec3;
 use crate::dsp::form::{MAX_FORM_PARTIALS, Primitive, SculptField};
@@ -26,11 +34,6 @@ const EDGE_ALPHA: f32 = 1.0;
 const GRID_ALPHA: f32 = 0.25;
 /// Alpha of the sweeping playhead plane.
 const PLAYHEAD_ALPHA: f32 = 0.8;
-/// Alpha of the selection lattice inside the selected shape — softer than the
-/// contour so the outline stays crisp.
-const SELECTION_MESH_ALPHA: f32 = 0.45;
-/// Interior rings per axis in the selection lattice.
-const SELECTION_RINGS: usize = 3;
 /// Cycles the fundamental (1st harmonic) ripples across a shape's length; the
 /// `k`-th harmonic ripples `k` times as many, so partials read as distinct.
 const FUNDAMENTAL_CYCLES: f32 = 1.0;
@@ -62,6 +65,16 @@ const SCULPT_SHARE: f32 = 0.30;
 /// The sound ripples' share of the half-extents.
 const RIPPLE_SHARE: f32 = 0.20;
 const _: () = assert!(BASE_SHARE + SCULPT_SHARE + RIPPLE_SHARE <= 1.0);
+/// The solid surface sits at this fraction of the wire shell's offset from the
+/// shape's center, so the wire detail rides just above the solid instead of
+/// z-fighting it (a geometric inset — depth bias is polygon-only on Metal).
+const SOLID_INSET: f32 = 0.99;
+/// Quads along a solid shell's length.
+const SOLID_U: usize = 48;
+/// Quads around a solid shell's cross-section (multiple of 4, so box and
+/// pyramid corners are sampled exactly).
+const SOLID_T: usize = 32;
+const _: () = assert!(SOLID_T.is_multiple_of(4));
 
 /// Vertices `push_primitive_shell` appends for a sphere: longitude polylines
 /// plus cross rings.
@@ -83,15 +96,39 @@ const _: () = assert!(
 pub const PLAYHEAD_VERTICES: usize = 8;
 /// Vertices `push_stage_lines` appends: 12 edges + the floor grid.
 pub const STAGE_VERTICES: usize = 24 + GRID_LINES * 4;
-/// Vertices `push_selection_mesh` appends: per axis, `SELECTION_RINGS`
-/// four-line rings.
-pub const SELECTION_MESH_VERTICES: usize = 3 * SELECTION_RINGS * 8;
+
+/// Solid vertices `push_primitive_solid` appends for a sphere: the lateral
+/// quad grid, two triangles (6 vertices) per quad.
+pub const SPHERE_SOLID_VERTICES: usize = SOLID_U * SOLID_T * 6;
+/// For a box: the lateral grid plus one flat quad per end cap (the caps are
+/// displaced rigidly by the profile, so they stay planar).
+pub const BOX_SOLID_VERTICES: usize = SOLID_U * SOLID_T * 6 + 2 * 6;
+/// For a pyramid: the lateral grid plus the base strip (the base is *not*
+/// planar — each station samples the ripple profile at its own length).
+pub const PYRAMID_SOLID_VERTICES: usize = SOLID_U * SOLID_T * 6 + SOLID_U * 6;
+/// The largest solid — sizes the per-shape slice of the solid vertex buffer.
+pub const SOLID_VERTICES_MAX: usize = PYRAMID_SOLID_VERTICES;
+const _: () = assert!(
+    SOLID_VERTICES_MAX >= SPHERE_SOLID_VERTICES && SOLID_VERTICES_MAX >= BOX_SOLID_VERTICES
+);
+/// Solid vertices per resize handle (an octahedron: 8 triangles).
+pub const HANDLE_VERTICES: usize = 24;
 
 /// One line-list vertex: a position and a straight-alpha RGBA color.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Vertex {
     pub pos: [f32; 3],
+    pub color: [f32; 4],
+}
+
+/// One solid (triangle-list) vertex: position, outward normal for the lambert
+/// shading, and a straight-alpha RGBA color.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct SolidVertex {
+    pub pos: [f32; 3],
+    pub normal: [f32; 3],
     pub color: [f32; 4],
 }
 
@@ -121,39 +158,6 @@ pub fn push_box_lines(out: &mut Vec<Vertex>, center: Vec3, half: Vec3, color: [f
             ] {
                 out.push(Vertex { pos: a, color });
                 out.push(Vertex { pos: b, color });
-            }
-        }
-    }
-}
-
-/// Appends the selection lattice for the box `center ± half`: soft interior
-/// rings around each axis in the shape's `rgb`, marking the selected shape
-/// without dimming the others.
-pub fn push_selection_mesh(out: &mut Vec<Vertex>, center: Vec3, half: Vec3, rgb: [f32; 3]) {
-    let color = rgba(rgb, SELECTION_MESH_ALPHA);
-    let c = [center.x, center.y, center.z];
-    let h = [half.x, half.y, half.z];
-    // For each axis, rectangular rings at interior fractions along it.
-    for axis in 0..3 {
-        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-        for ring in 1..=SELECTION_RINGS {
-            let f = ring as f32 / (SELECTION_RINGS + 1) as f32;
-            let a = c[axis] - h[axis] + f * 2.0 * h[axis];
-            // The ring's 4 corners in the (u, v) plane at `a`.
-            let corners: Vec<[f32; 3]> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
-                .iter()
-                .map(|&(su, sv): &(f32, f32)| {
-                    let mut p = [0.0; 3];
-                    p[axis] = a;
-                    p[u] = c[u] + su * h[u];
-                    p[v] = c[v] + sv * h[v];
-                    p
-                })
-                .collect();
-            for i in 0..4 {
-                for pos in [corners[i], corners[(i + 1) % 4]] {
-                    out.push(Vertex { pos, color });
-                }
             }
         }
     }
@@ -258,6 +262,9 @@ struct ShellFrame<'a> {
     center: Vec3,
     half: Vec3,
     breath: f32,
+    /// Extra offset scale: 1 for the wire shell, [`SOLID_INSET`] for the solid
+    /// underneath it (an inset only shrinks, so containment still holds).
+    inset: f32,
     /// The sound-ripple displacement along the length.
     profile: &'a [f32; SHELL_U + 1],
     /// The hand-sculpted displacement over the (u, t) chart.
@@ -268,13 +275,21 @@ impl ShellFrame<'_> {
     /// Places unit-space `q`/`n` with explicit sculpt `s` + ripple `d`.
     fn place(&self, q: [f32; 3], n: [f32; 3], s: f32, d: f32) -> [f32; 3] {
         let f = |q: f32, n: f32| {
-            (q * BASE_SHARE + n * (SCULPT_SHARE * s + RIPPLE_SHARE * d)) * self.breath
+            (q * BASE_SHARE + n * (SCULPT_SHARE * s + RIPPLE_SHARE * d)) * self.breath * self.inset
         };
         [
             self.center.x + f(q[0], n[0]) * self.half.x,
             self.center.y + f(q[1], n[1]) * self.half.y,
             self.center.z + f(q[2], n[2]) * self.half.z,
         ]
+    }
+
+    /// The world-space outward direction of the rest surface at chart normal
+    /// `n` — the correct normal for a `half`-scaled surface is `n ⊘ half`
+    /// (inverse-transpose scaling). Used to orient the grid-derived normals
+    /// and as the fallback where the grid degenerates (poles, apex).
+    fn rest_dir(&self, n: [f32; 3]) -> Vec3 {
+        Vec3::new(n[0] / self.half.x, n[1] / self.half.y, n[2] / self.half.z).normalized()
     }
 
     /// A lateral-surface point at chart position (`u`, `t`), in world.
@@ -323,6 +338,7 @@ pub fn push_primitive_shell(
         center,
         half,
         breath: motion.breath.clamp(0.0, 1.0),
+        inset: 1.0,
         profile: &profile,
         sculpt: motion.sculpt,
     };
@@ -330,6 +346,104 @@ pub fn push_primitive_shell(
         Primitive::Sphere => push_sphere_shell(out, &frame, color),
         Primitive::Box => push_box_shell(out, &frame, color),
         Primitive::Pyramid => push_pyramid_shell(out, &frame, color),
+    }
+}
+
+/// Appends the shape's **solid** in `color`: the same displaced surface as
+/// [`push_primitive_shell`], but as a lit triangle grid — per-vertex normals
+/// come from grid neighbors, so ripples and sculpt bumps shade for real. The
+/// solid sits at [`SOLID_INSET`] of the shell's offset so the wire detail
+/// drawn over it never z-fights. Always inside `center ± half`.
+pub fn push_primitive_solid(
+    out: &mut Vec<SolidVertex>,
+    primitive: Primitive,
+    center: Vec3,
+    half: Vec3,
+    motion: &SurfaceMotion<'_>,
+    color: [f32; 4],
+) {
+    let profile = ripple_profile(motion);
+    let frame = ShellFrame {
+        center,
+        half,
+        breath: motion.breath.clamp(0.0, 1.0),
+        inset: SOLID_INSET,
+        profile: &profile,
+        sculpt: motion.sculpt,
+    };
+    match primitive {
+        Primitive::Sphere => push_sphere_solid(out, &frame, color),
+        Primitive::Box => push_box_solid(out, &frame, color),
+        Primitive::Pyramid => push_pyramid_solid(out, &frame, color),
+    }
+}
+
+/// Appends a `rows × cols` surface grid as lit triangles: `sample(i, j)`
+/// returns a world point plus the rest surface's outward direction there.
+/// Normals are central/one-sided differences of the grid itself (cross of the
+/// two tangents) — no extra surface evaluations — oriented outward by the rest
+/// direction, which also substitutes where the grid degenerates (poles/apex).
+/// `wrap` closes the column direction (cross-sections); two triangles per quad.
+fn push_grid_solid(
+    out: &mut Vec<SolidVertex>,
+    rows: usize,
+    cols: usize,
+    wrap: bool,
+    sample: impl Fn(usize, usize) -> ([f32; 3], Vec3),
+    color: [f32; 4],
+) {
+    let mut points = vec![[0.0f32; 3]; rows * cols];
+    let mut rest = vec![Vec3::new(0.0, 0.0, 0.0); rows * cols];
+    let at = |i: usize, j: usize| i * cols + j;
+    for i in 0..rows {
+        for j in 0..cols {
+            let (p, r) = sample(i, j);
+            points[at(i, j)] = p;
+            rest[at(i, j)] = r;
+        }
+    }
+
+    let p = |i: usize, j: usize| {
+        let v = points[at(i, j)];
+        Vec3::new(v[0], v[1], v[2])
+    };
+    let mut normals = vec![[0.0f32; 3]; rows * cols];
+    for i in 0..rows {
+        for j in 0..cols {
+            // Tangent along the rows (one-sided at the boundary rows).
+            let ta = p((i + 1).min(rows - 1), j) - p(i.saturating_sub(1), j);
+            // Tangent along the columns (wrapping when the section is closed).
+            let tb = if wrap {
+                p(i, (j + 1) % cols) - p(i, (j + cols - 1) % cols)
+            } else {
+                p(i, (j + 1).min(cols - 1)) - p(i, j.saturating_sub(1))
+            };
+            let mut n = ta.cross(tb);
+            let out_dir = rest[at(i, j)];
+            if n.dot(n) < 1e-12 {
+                // Degenerate cell (pole/apex): fall back to the rest normal.
+                n = out_dir;
+            } else if n.dot(out_dir) < 0.0 {
+                n = Vec3::new(-n.x, -n.y, -n.z);
+            }
+            let n = n.normalized();
+            normals[at(i, j)] = [n.x, n.y, n.z];
+        }
+    }
+
+    let quads_j = if wrap { cols } else { cols - 1 };
+    for i in 0..rows - 1 {
+        for j in 0..quads_j {
+            let j1 = (j + 1) % cols;
+            let quad = [(i, j), (i + 1, j), (i + 1, j1), (i, j1)];
+            for &(ci, cj) in &[quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]] {
+                out.push(SolidVertex {
+                    pos: points[at(ci, cj)],
+                    normal: normals[at(ci, cj)],
+                    color,
+                });
+            }
+        }
     }
 }
 
@@ -540,6 +654,129 @@ fn push_pyramid_shell(out: &mut Vec<Vertex>, frame: &ShellFrame<'_>, color: [f32
                 false,
                 color,
             );
+        }
+    }
+}
+
+/// Sphere solid: the lateral grid over the same chart as the wire shell
+/// (u = polar fraction pole-to-pole on ±X, t = angle around). The pole rows
+/// collapse — their quads emit as triangles and the normals fall back to the
+/// chart's rest direction.
+fn push_sphere_solid(out: &mut Vec<SolidVertex>, frame: &ShellFrame<'_>, color: [f32; 4]) {
+    push_grid_solid(
+        out,
+        SOLID_U + 1,
+        SOLID_T,
+        true,
+        |i, j| {
+            let a = i as f32 / SOLID_U as f32;
+            let b = j as f32 / SOLID_T as f32;
+            let angle = std::f32::consts::TAU * b;
+            let (x, r) = (
+                -(std::f32::consts::PI * a).cos(),
+                (std::f32::consts::PI * a).sin(),
+            );
+            let q = [x, r * angle.cos(), r * angle.sin()];
+            (frame.world(q, q, a, b), frame.rest_dir(q))
+        },
+        color,
+    );
+}
+
+/// Box solid: the lateral grid around the square perimeter (corners are
+/// sampled exactly — `SOLID_T` is a multiple of 4; the differences round the
+/// shading there slightly, which reads as a soft bevel), plus one flat quad
+/// per end cap (rigid profile displacement keeps caps planar).
+fn push_box_solid(out: &mut Vec<SolidVertex>, frame: &ShellFrame<'_>, color: [f32; 4]) {
+    push_grid_solid(
+        out,
+        SOLID_U + 1,
+        SOLID_T,
+        true,
+        |i, j| {
+            let a = i as f32 / SOLID_U as f32;
+            let b = j as f32 / SOLID_T as f32;
+            let (yz, n2) = square_perimeter(b);
+            let q = [-1.0 + 2.0 * a, yz[0], yz[1]];
+            let n = [0.0, n2[0], n2[1]];
+            (frame.world(q, n, a, b), frame.rest_dir(n))
+        },
+        color,
+    );
+    for (u, nx) in [(0.0, -1.0), (1.0, 1.0)] {
+        let n = [nx, 0.0, 0.0];
+        push_grid_solid(
+            out,
+            2,
+            2,
+            false,
+            |i, j| {
+                let y = -1.0 + 2.0 * i as f32;
+                let z = -1.0 + 2.0 * j as f32;
+                (frame.world_cap([nx, y, z], n, u), frame.rest_dir(n))
+            },
+            color,
+        );
+    }
+}
+
+/// Pyramid solid: the lateral grid over shrinking square cross-sections (the
+/// apex row collapses; normals fall back to the face normals there), plus the
+/// base strip — the base ripples along the length, so it gets a full row of
+/// quads rather than one flat one.
+fn push_pyramid_solid(out: &mut Vec<SolidVertex>, frame: &ShellFrame<'_>, color: [f32; 4]) {
+    push_grid_solid(
+        out,
+        SOLID_U + 1,
+        SOLID_T,
+        true,
+        |i, j| {
+            let a = i as f32 / SOLID_U as f32;
+            let b = j as f32 / SOLID_T as f32;
+            let y = -1.0 + 2.0 * a;
+            let size = (1.0 - y) * 0.5;
+            let (xz, sn) = square_perimeter(b);
+            let q = [xz[0] * size, y, xz[1] * size];
+            let n = pyramid_face_normal(sn[0], sn[1]);
+            (frame.world(q, n, (q[0] + 1.0) * 0.5, b), frame.rest_dir(n))
+        },
+        color,
+    );
+    let n = [0.0, -1.0, 0.0];
+    push_grid_solid(
+        out,
+        SOLID_U + 1,
+        2,
+        false,
+        |i, j| {
+            let x = -1.0 + 2.0 * (i as f32 / SOLID_U as f32);
+            let z = -1.0 + 2.0 * j as f32;
+            (
+                frame.world_cap([x, -1.0, z], n, (x + 1.0) * 0.5),
+                frame.rest_dir(n),
+            )
+        },
+        color,
+    );
+}
+
+/// Appends a resize handle at `center`: a small solid octahedron of radius `r`
+/// (8 flat-shaded triangles), drawn via the solid pipeline.
+pub fn push_handle_octahedron(out: &mut Vec<SolidVertex>, center: Vec3, r: f32, color: [f32; 4]) {
+    let tip = |axis: usize, sign: f32| -> [f32; 3] {
+        let mut p = [center.x, center.y, center.z];
+        p[axis] += sign * r;
+        p
+    };
+    let inv = 1.0 / 3.0f32.sqrt();
+    for sx in [-1.0f32, 1.0] {
+        for sy in [-1.0f32, 1.0] {
+            for sz in [-1.0f32, 1.0] {
+                let normal = [sx * inv, sy * inv, sz * inv];
+                for pos in [tip(0, sx), tip(1, sy), tip(2, sz)] {
+                    out.push(SolidVertex { pos, normal, color });
+                }
+            }
         }
     }
 }

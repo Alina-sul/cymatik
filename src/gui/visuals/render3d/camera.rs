@@ -280,6 +280,29 @@ impl Ray {
         (t_min <= t_max && t_max >= 0.0).then(|| t_min.max(0.0))
     }
 
+    /// The signed offset along the axis line `origin + s·ê_axis` of the point
+    /// closest to this ray (standard closest-point-between-lines; when the ray
+    /// is parallel to the axis, the projection of the ray's origin). Used by
+    /// the resize handles: `|s|` is the half-extent under the pointer.
+    /// `axis` is 0/1/2 for X/Y/Z.
+    pub fn closest_axis_param(&self, origin: Vec3, axis: usize) -> f32 {
+        let u = match axis {
+            0 => Vec3::new(1.0, 0.0, 0.0),
+            1 => Vec3::new(0.0, 1.0, 0.0),
+            _ => Vec3::new(0.0, 0.0, 1.0),
+        };
+        let w = self.origin - origin;
+        let b = self.dir.dot(u);
+        let (d, e) = (self.dir.dot(w), u.dot(w));
+        let denom = 1.0 - b * b;
+        if denom < 1e-6 {
+            return e;
+        }
+        // Solve ∂/∂t = ∂/∂s = 0 of |w + t·dir − s·u|² (dir is unit length).
+        let t = (b * e - d) / denom;
+        e + b * t
+    }
+
     /// The point where the ray crosses the plane `axis = value`, or `None`
     /// when (near-)parallel or the crossing lies behind the origin.
     /// `axis` is 0/1/2 for X/Y/Z.

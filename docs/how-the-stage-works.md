@@ -28,11 +28,13 @@ round, a box sounds hollow (odd harmonics only, like a clarinet), a pyramid
 sounds bright and buzzy (all harmonics, like a saw). On top of that, the
 **Roughness** slider textures it — smooth = mellow, jagged = harsh.
 
-And you *see* all of it: each shape is drawn as its primitive's wireframe
-surface, **rippled by its own sound**. Every harmonic ripples the surface at
-its own rate — more depth means a busier surface, closing the filter smooths
-it, drive sharpens the ripples into hard edges, and the envelope shapes them
-along the shape's length. The surface you see moving *is* the sound you hear.
+And you *see* all of it: each shape is a **solid, softly lit body** in its
+note's color, its surface **rippled by its own sound** (a faint wire mesh
+rides the surface so the fine ripple detail stays crisp). Every harmonic
+ripples the surface at its own rate — more depth means a busier surface,
+closing the filter smooths it, drive sharpens the ripples into hard edges, and
+the envelope shapes them along the shape's length. Bumps catch the light and
+dents fall into shadow; the surface you see moving *is* the sound you hear.
 
 **And you can sculpt it.** Hold **⌘ and drag on a shape's surface**: the clay
 follows your pointer — drag outward to pull a bump, back to press a dent.
@@ -89,9 +91,8 @@ In the toolbar above the stage:
 - **`level`** — the stage's volume in the overall mix.
 - **`clear`** — remove every shape.
 - With a shape selected: **mute** (silence one shape without deleting it — it
-  stays faintly drawn), **duplicate**, and **delete**. Its size and sound live
-  in the right panel; hold **⌥** and the box outline appears, showing the
-  bounds ⌥-drag resizes — otherwise you just see the clay.
+  turns into a faint hollow wireframe), **duplicate**, and **delete**. Its
+  size and sound live in the right panel.
 
 **Select a shape → the whole right panel edits it.** Click a bar and the entire
 sound panel — **Oscillator, Filter, Envelope, Effects, …** — switches to editing
@@ -106,11 +107,15 @@ itself onto the stage as a row of sounding shapes. Toggle it off and the
 keyboard just plays the live voice.
 
 With the mouse:
-- **Click** a shape to select it (it glows brightest).
+- **Click** a shape to select it — it brightens and grows **six small resize
+  handles**, one floating off each face.
 - **Drag** a shape to move it in the *time × pitch* wall — the everyday
   musical moves; **⇧-drag** moves it on the floor plane instead.
-- **⌥-drag** (Option) to **resize** it — wider = a longer note, taller = a
-  wider pitch span; **⇧⌥-drag** resizes length + depth (richness).
+- **Drag a handle** to **resize** — each handle stretches exactly its axis:
+  the side handles = length (a longer note), top/bottom = pitch span,
+  front/back = depth (richness). While you drag, the shape's bounding box
+  shows so you see what you're stretching. (**⌥-drag** and **⇧⌥-drag** still
+  work as the keyboard shortcut for the same thing — ⌥ also shows the box.)
 - **⌘-drag** (Command) to **sculpt** it — pull and push the surface into a
   free form; the bumps are audible as overtones.
 - **Drag empty space** to orbit the camera; **scroll** to zoom.
