@@ -19,20 +19,25 @@ in the same spirit as the hand-written DSP.
   slab-method box hits, axis-plane crossings for dragging). Pure math,
   unit-tested in `tests/render3d.rs`.
 - **`scene.rs`** — the placed shapes: `Shape` (an AABB carrying a `Primitive`,
-  `roughness`, `muted`, and a full `VoiceParams` whose wavetable is
-  regenerated from the form by `refresh_wave`), `Scene` (add / duplicate /
-  delete / clear / select, `MAX_SHAPES` cap, nearest-hit picking), and
-  `write_snapshot` — the scene → `StageSnapshot` mapping (height → pitch,
-  X-span → the note's time-span, muted → absent) published each frame for the
-  audio thread's `StageVoices`.
+  a `SculptField` (the ⌘-drag hand sculpt), `roughness`, `muted`, and a full
+  `VoiceParams` whose wavetable is regenerated from the form by
+  `refresh_wave`), `Scene` (add / duplicate / delete / clear / select,
+  `MAX_SHAPES` cap, nearest-hit picking), and `write_snapshot` — the scene →
+  `StageSnapshot` mapping (height → pitch, X-span → the note's time-span,
+  muted → absent) published each frame for the audio thread's `StageVoices`.
 - **`mesh.rs`** — line-list vertices, all carrying full per-vertex RGBA and
   rebuilt each frame: the stage frame + dim floor grid in the theme accent,
   and `push_primitive_shell` — each shape's wireframe shell (sphere / box /
-  pyramid) displaced along its normals by `ripple_profile` (harmonic ripples ×
-  envelope hull, sharpened by drive, breathing with the amp LFO), provably
-  inside the shape's AABB via `RIPPLE_BUDGET`. The selected shape adds its
-  AABB outline (`push_box_lines`, the resize affordance) and a soft interior
-  lattice (`push_selection_mesh`).
+  pyramid) displaced along its normals by the hand sculpt plus
+  `ripple_profile` (harmonic ripples × envelope hull, sharpened by drive,
+  breathing with the amp LFO). The unit-space budget
+  `q·BASE_SHARE + n̂·(SCULPT_SHARE·s(u,t) + RIPPLE_SHARE·d(u))` (shares sum
+  ≤ 1) keeps the displaced shell provably inside the shape's AABB. Shells are
+  charted by (u = length, t = cross-section perimeter fraction) — the same
+  chart `nearest_surface_anchor` searches to find where a sculpt stroke
+  grabbed the surface. The selected shape adds a soft interior lattice
+  (`push_selection_mesh`), plus its AABB outline (`push_box_lines`, the
+  resize affordance) while ⌥ is held.
 - **`shaders/stage.wgsl`** — transforms vertices by the view-projection
   uniform and passes their colors through.
 - **`mod.rs`** — the glue: `init` builds the GPU resources once (pipeline,
@@ -40,9 +45,13 @@ in the same spirit as the hand-written DSP.
   `viewport` is the egui widget — the toolbar (primitive palette / clear /
   sketch / loop / level, plus per-shape mute / duplicate / delete), input
   routing (click selects; drag on a shape moves it in the time×pitch plane, or
-  the floor plane with ⇧; ⌥-drag resizes; drag on empty space orbits), and a
-  `CallbackTrait` paint callback that writes the uniform + line list per frame.
-  Falls back to a placeholder when the wgpu renderer is unavailable.
+  the floor plane with ⇧; ⌥-drag resizes; ⌘-drag sculpts — a grab-and-pull
+  brush whose pull/push sign follows the surface normal's on-screen direction;
+  drag on empty space orbits), and a `CallbackTrait` paint callback that
+  writes the uniform + line list per frame. Falls back to a placeholder when
+  the wgpu renderer is unavailable. Known v1 limits: the sculpt chart skips
+  the box/pyramid end caps, and it smears near the pyramid's apex (all t
+  converge there).
 
 ## How it fits
 

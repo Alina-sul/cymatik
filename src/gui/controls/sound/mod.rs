@@ -15,7 +15,7 @@ mod oscillator;
 use super::knob::{group, knob};
 use crate::dsp::config;
 use crate::dsp::env::AdsrParams;
-use crate::dsp::form::Primitive;
+use crate::dsp::form::{Primitive, SCULPT_RELAX};
 use crate::dsp::voice::VoiceParams;
 use crate::gui::visuals::render3d::scene::Shape;
 use crate::params::Params;
@@ -141,6 +141,18 @@ fn form_group(ui: &mut egui::Ui, shape: &mut Shape) {
             .show(ui);
         if (r - shape.roughness).abs() > 1e-6 {
             shape.set_roughness(r);
+        }
+        // Relax the hand sculpt (⌘-drag bumps) toward the plain form — the
+        // added harmonics fade with it. Repeated presses reach flat.
+        if ui
+            .add_enabled(!shape.sculpt.is_flat(), egui::Button::new("smooth"))
+            .on_hover_text(
+                "Relax the sculpted surface — and its overtones — toward the plain form.",
+            )
+            .clicked()
+        {
+            shape.sculpt.relax(SCULPT_RELAX);
+            shape.refresh_wave();
         }
     });
 }

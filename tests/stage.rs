@@ -134,10 +134,10 @@ fn several_voices_sum_together() {
 
 #[test]
 fn one_partial_is_a_pure_sine() {
-    use cymatik::dsp::form::{Primitive, wavetable_from_form};
+    use cymatik::dsp::form::{Primitive, SculptField, wavetable_from_form};
     // A single partial is a sine regardless of roughness or primitive —
     // thinness, not roughness, gives a pure tone.
-    let table = wavetable_from_form(Primitive::Sphere, 0.7, 1);
+    let table = wavetable_from_form(Primitive::Sphere, 0.7, 1, &SculptField::default());
     for (i, &s) in table.iter().enumerate() {
         let phase = i as f32 / table.len() as f32;
         let sine = (std::f32::consts::TAU * phase).sin();
@@ -147,11 +147,11 @@ fn one_partial_is_a_pure_sine() {
 
 #[test]
 fn roughness_tilts_brighter() {
-    use cymatik::dsp::form::{Primitive, wavetable_from_form};
+    use cymatik::dsp::form::{Primitive, SculptField, wavetable_from_form};
     use cymatik::measure::{Analyzer, spectral_centroid};
     // With the same partials, a higher roughness tilts energy up (brighter).
     let centroid = |r: f32| {
-        let table = wavetable_from_form(Primitive::Pyramid, r, 8);
+        let table = wavetable_from_form(Primitive::Pyramid, r, 8, &SculptField::default());
         let buf: Vec<f32> = (0..2048).map(|i| table[i % table.len()]).collect();
         let mut an = Analyzer::default();
         an.analyze(&buf, 48_000.0);
@@ -202,9 +202,14 @@ fn harmonic_projection(table: &[f32], k: usize) -> f32 {
 
 #[test]
 fn box_wavetable_has_no_even_harmonics() {
-    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, wavetable_from_form};
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, SculptField, wavetable_from_form};
     // Hollow: the box family is odd harmonics only (the square family).
-    let table = wavetable_from_form(Primitive::Box, 1.0, MAX_FORM_PARTIALS);
+    let table = wavetable_from_form(
+        Primitive::Box,
+        1.0,
+        MAX_FORM_PARTIALS,
+        &SculptField::default(),
+    );
     for k in [2, 4, 6] {
         assert!(
             harmonic_projection(&table, k).abs() < 1e-3,
@@ -221,10 +226,15 @@ fn box_wavetable_has_no_even_harmonics() {
 
 #[test]
 fn sphere_wavetable_is_fundamental_dominant() {
-    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, wavetable_from_form};
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, SculptField, wavetable_from_form};
     // Pure/round: even at full roughness an orb's overtones stay well below
     // its fundamental.
-    let table = wavetable_from_form(Primitive::Sphere, 1.0, MAX_FORM_PARTIALS);
+    let table = wavetable_from_form(
+        Primitive::Sphere,
+        1.0,
+        MAX_FORM_PARTIALS,
+        &SculptField::default(),
+    );
     let fundamental = harmonic_projection(&table, 1);
     for k in 2..=MAX_FORM_PARTIALS {
         assert!(
@@ -236,9 +246,14 @@ fn sphere_wavetable_is_fundamental_dominant() {
 
 #[test]
 fn pyramid_wavetable_has_all_harmonics() {
-    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, wavetable_from_form};
+    use cymatik::dsp::form::{MAX_FORM_PARTIALS, Primitive, SculptField, wavetable_from_form};
     // Bright: the pyramid family is all harmonics (the saw family).
-    let table = wavetable_from_form(Primitive::Pyramid, 1.0, MAX_FORM_PARTIALS);
+    let table = wavetable_from_form(
+        Primitive::Pyramid,
+        1.0,
+        MAX_FORM_PARTIALS,
+        &SculptField::default(),
+    );
     for k in 2..=8 {
         assert!(
             harmonic_projection(&table, k) > 0.01,
@@ -330,4 +345,58 @@ fn filter_and_pitch_modulation_use_the_configured_ranges() {
     // An untargeted stage is always neutral.
     assert_eq!(filter.pitch_ratio, 1.0);
     assert_eq!(pitch.amp_scale, 1.0);
+}
+
+// --- Sculpt → sound (Phase G) ---
+
+#[test]
+fn sculpt_partials_peak_at_the_bump_repetition_rate() {
+    use cymatik::dsp::form::{SCULPT_U, SculptField, sculpt_partials};
+    // A field whose bumps repeat k times along the length must feed harmonic k.
+    for k in [3usize, 5] {
+        let mut field = SculptField::default();
+        for (i, row) in field.cells.iter_mut().enumerate() {
+            let u = (i as f32 + 0.5) / SCULPT_U as f32;
+            let v = (std::f32::consts::TAU * k as f32 * u).sin();
+            row.iter_mut().for_each(|c| *c = v);
+        }
+        let amps = sculpt_partials(&field);
+        for (slot, &amp) in amps.iter().enumerate() {
+            if slot != k - 1 {
+                assert!(
+                    amps[k - 1] > amp * 3.0,
+                    "k={k}: slot {slot} ({amp}) rivals the bump rate ({})",
+                    amps[k - 1]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn sculpt_partials_ignore_bump_position() {
+    use cymatik::dsp::form::{SCULPT_U, SculptField, sculpt_partials};
+    // Only the repetition rate matters, not where the bumps sit: a phase
+    // shift must not change the harmonic magnitudes.
+    let field_at = |phase: f32| {
+        let mut field = SculptField::default();
+        for (i, row) in field.cells.iter_mut().enumerate() {
+            let u = (i as f32 + 0.5) / SCULPT_U as f32;
+            let v = (std::f32::consts::TAU * 4.0 * u + phase).sin();
+            row.iter_mut().for_each(|c| *c = v);
+        }
+        sculpt_partials(&field)
+    };
+    let (a, b) = (field_at(0.0), field_at(1.3));
+    for (slot, (x, y)) in a.iter().zip(&b).enumerate() {
+        assert!((x - y).abs() < 0.02, "slot {slot}: {x} vs {y}");
+    }
+}
+
+#[test]
+fn a_flat_field_adds_nothing() {
+    use cymatik::dsp::form::{SculptField, sculpt_partials};
+    let flat = SculptField::default();
+    assert!(flat.is_flat());
+    assert!(sculpt_partials(&flat).iter().all(|&a| a == 0.0));
 }

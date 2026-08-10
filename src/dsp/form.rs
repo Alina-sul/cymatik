@@ -70,25 +70,147 @@ pub fn partial_amp(roughness: f32, k: usize) -> f32 {
     1.0 / (k as f32).powf(2.0 - roughness.clamp(0.0, 1.0))
 }
 
+/// Sculpt-field rows along the shape's length (u). 32 keeps the highest form
+/// harmonic (12) safely below the profile's Nyquist (16).
+pub const SCULPT_U: usize = 32;
+/// Sculpt-field columns around the cross-section perimeter (t, wrapping).
+pub const SCULPT_T: usize = 16;
+/// Brush falloff along the length (σ in u units).
+pub const SCULPT_SIGMA_U: f32 = 0.08;
+/// Brush falloff around the perimeter (σ in t units, wrap-aware).
+pub const SCULPT_SIGMA_T: f32 = 0.10;
+/// How much one `smooth` press relaxes the sculpt toward flat.
+pub const SCULPT_RELAX: f32 = 0.5;
+
+/// A shape's hand-sculpted surface: radial displacement over the shell chart
+/// (`u` = length ∈ [0,1], `t` = cross-section perimeter fraction ∈ [0,1),
+/// wrapping). 0 = untouched, ±1 = the full sculpt share outward/inward. The
+/// crafted geometry is audible: [`sculpt_partials`] reads the field's
+/// along-length repetition into added harmonics.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SculptField {
+    /// Row-major `[u][t]` cells, each in `[-1, 1]`.
+    pub cells: [[f32; SCULPT_T]; SCULPT_U],
+}
+
+impl Default for SculptField {
+    fn default() -> Self {
+        Self {
+            cells: [[0.0; SCULPT_T]; SCULPT_U],
+        }
+    }
+}
+
+impl SculptField {
+    /// True when nothing is sculpted — the fast path everywhere.
+    pub fn is_flat(&self) -> bool {
+        self.cells.iter().flatten().all(|&c| c == 0.0)
+    }
+
+    /// Bilinear sample at (`u`, `t`): clamped along the length, wrapping
+    /// around the perimeter. Cell centers sit at `(i + 0.5) / N`.
+    pub fn sample(&self, u: f32, t: f32) -> f32 {
+        let x = (u.clamp(0.0, 1.0) * SCULPT_U as f32 - 0.5).clamp(0.0, (SCULPT_U - 1) as f32);
+        let (i, fx) = (x as usize, x - (x as usize) as f32);
+        let i1 = (i + 1).min(SCULPT_U - 1);
+        let y = t.rem_euclid(1.0) * SCULPT_T as f32 - 0.5;
+        let y = if y < 0.0 { y + SCULPT_T as f32 } else { y };
+        let (j, fy) = (y as usize % SCULPT_T, y - y.floor());
+        let j1 = (j + 1) % SCULPT_T;
+        let row = |i: usize| self.cells[i][j] * (1.0 - fy) + self.cells[i][j1] * fy;
+        row(i) * (1.0 - fx) + row(i1) * fx
+    }
+
+    /// Adds a soft round bump centered at (`u0`, `t0`): a Gaussian in the
+    /// chart (wrap-aware in `t`), scaled by `gain` (negative = push in).
+    /// Cells stay clamped to `[-1, 1]`.
+    pub fn dab(&mut self, u0: f32, t0: f32, gain: f32) {
+        for (i, row) in self.cells.iter_mut().enumerate() {
+            let du = (i as f32 + 0.5) / SCULPT_U as f32 - u0;
+            for (j, cell) in row.iter_mut().enumerate() {
+                let dt = ((j as f32 + 0.5) / SCULPT_T as f32 - t0).rem_euclid(1.0);
+                let dt = dt.min(1.0 - dt);
+                let falloff = (-(du * du) / (SCULPT_SIGMA_U * SCULPT_SIGMA_U)
+                    - (dt * dt) / (SCULPT_SIGMA_T * SCULPT_SIGMA_T))
+                    .exp();
+                *cell = (*cell + gain * falloff).clamp(-1.0, 1.0);
+            }
+        }
+    }
+
+    /// Relaxes the whole field toward flat by `amount` (0…1), snapping
+    /// near-zero cells to exactly 0 so repeated presses reach `is_flat`.
+    pub fn relax(&mut self, amount: f32) {
+        let keep = (1.0 - amount.clamp(0.0, 1.0)).max(0.0);
+        for cell in self.cells.iter_mut().flatten() {
+            *cell *= keep;
+            if cell.abs() < 1e-3 {
+                *cell = 0.0;
+            }
+        }
+    }
+}
+
+/// The harmonic content of a sculpt: the field's θ-averaged length profile is
+/// projected onto each harmonic (cos + sin magnitude, so only the bump's
+/// *repetition rate* matters, not where it sits). Slot `k−1` = the strength a
+/// sculpt adds to harmonic `k` in [`wavetable_from_form`].
+pub fn sculpt_partials(field: &SculptField) -> [f32; MAX_FORM_PARTIALS] {
+    let mut amps = [0.0f32; MAX_FORM_PARTIALS];
+    if field.is_flat() {
+        return amps;
+    }
+    // θ-average: the along-length profile the harmonics read.
+    let mut profile = [0.0f32; SCULPT_U];
+    for (i, p) in profile.iter_mut().enumerate() {
+        *p = field.cells[i].iter().sum::<f32>() / SCULPT_T as f32;
+    }
+    for (slot, amp) in amps.iter_mut().enumerate() {
+        let k = (slot + 1) as f32;
+        let (mut a, mut b) = (0.0f32, 0.0f32);
+        for (i, &p) in profile.iter().enumerate() {
+            let phase = std::f32::consts::TAU * k * (i as f32 + 0.5) / SCULPT_U as f32;
+            a += p * phase.cos();
+            b += p * phase.sin();
+        }
+        *amp = 2.0 / SCULPT_U as f32 * (a * a + b * b).sqrt();
+    }
+    amps
+}
+
 /// Builds one cycle by summing the `primitive`'s family harmonics — up to
-/// `partials` of them, at the `roughness` tilt — normalized to `[-1, 1]`.
-/// 1 partial = a pure sine for every primitive; more = richer, in the
-/// family's character (sphere pure, box hollow, pyramid bright).
+/// `partials` of them, at the `roughness` tilt — plus the harmonics the
+/// `sculpt` adds ([`sculpt_partials`] × [`config::SCULPT_HARMONIC_GAIN`],
+/// capped at 1 each), normalized to `[-1, 1]`. 1 partial + a flat sculpt = a
+/// pure sine for every primitive. Sculpt harmonics bypass the family and
+/// depth gates: a bump you can see must sound, even on a thin shape or in a
+/// box's even slot.
 pub fn wavetable_from_form(
     primitive: Primitive,
     roughness: f32,
     partials: usize,
+    sculpt: &SculptField,
 ) -> [f32; config::WAVETABLE_LEN] {
     let k_max = partials.clamp(1, HARMONICS);
+    let sculpt_amps = sculpt_partials(sculpt);
+    // Per-harmonic amplitudes: the primitive's gated tilt + the sculpt's add.
+    let mut amps = [0.0f32; HARMONICS];
+    for (slot, amp) in amps.iter_mut().enumerate() {
+        let k = slot + 1;
+        if k <= k_max {
+            *amp = harmonic_family_weight(primitive, k) * partial_amp(roughness, k);
+        }
+        if k <= MAX_FORM_PARTIALS {
+            *amp += (config::SCULPT_HARMONIC_GAIN * sculpt_amps[k - 1]).min(1.0);
+        }
+    }
     let mut table = [0.0f32; config::WAVETABLE_LEN];
     let mut peak = 1e-6f32;
     for (i, sample) in table.iter_mut().enumerate() {
         let phase = i as f32 / config::WAVETABLE_LEN as f32;
         let mut v = 0.0;
-        for k in 1..=k_max {
-            v += harmonic_family_weight(primitive, k)
-                * partial_amp(roughness, k)
-                * (std::f32::consts::TAU * k as f32 * phase).sin();
+        for (slot, &amp) in amps.iter().enumerate() {
+            v += amp * (std::f32::consts::TAU * (slot + 1) as f32 * phase).sin();
         }
         *sample = v;
         peak = peak.max(v.abs());

@@ -37,6 +37,15 @@ struct Uniforms {
 const SHAPE_BRIGHTNESS: f32 = 1.0;
 /// Contour alpha for a muted shape — faint, so it reads as present but silent.
 const MUTED_ALPHA: f32 = 0.3;
+/// Sculpt brush strength per screen point of drag along the surface normal.
+const SCULPT_SENSITIVITY: f32 = 0.01;
+
+/// An in-progress drag on a shape: either a move/resize in a plane, or a
+/// sculpt stroke on the surface (⌘).
+enum Drag {
+    Move(DragMove),
+    Sculpt(DragSculpt),
+}
 
 /// An in-progress shape drag: which shape, the plane it acts in (`axis =
 /// value`), and whether it's a resize (⌥) rather than a move.
@@ -55,6 +64,17 @@ struct DragMove {
     resize: bool,
 }
 
+/// An in-progress sculpt stroke (⌘-drag): the grabbed chart point, fixed for
+/// the whole stroke (grab-and-pull, not paint), and the surface normal's
+/// on-screen direction — dragging along it pulls the clay out, against it
+/// pushes in.
+struct DragSculpt {
+    index: usize,
+    u: f32,
+    t: f32,
+    screen_dir: Vec2,
+}
+
 /// GUI-side viewport state: the orbit camera, the placed shapes, and whether
 /// the wgpu resources exist (false under the glow fallback renderer).
 #[derive(Default)]
@@ -68,7 +88,7 @@ pub struct StageView {
     /// Wall-clock time (s) at the previous frame, for the LFO `dt`.
     last_time: f32,
     /// The shape drag in progress, if any (`None` while orbiting).
-    drag: Option<DragMove>,
+    drag: Option<Drag>,
     available: bool,
 }
 
@@ -183,13 +203,17 @@ pub fn viewport(
                 cycle_scale: m.pitch_ratio,
                 breath: m.amp_scale,
                 drive: s.voice.drive,
+                sculpt: &s.sculpt,
             },
             [c[0], c[1], c[2], alpha],
         );
         if view.scene.selected == Some(i) {
-            // The AABB outline is the resize affordance (the ⌥-drag bounds);
-            // the lattice marks the selection inside it.
-            mesh::push_box_lines(&mut vertices, s.center, s.half, [c[0], c[1], c[2], 0.35]);
+            // The AABB outline is the resize affordance — shown only while ⌥
+            // (the resize modifier) is held, so the eye sees clay, not a cage;
+            // the lattice marks the selection.
+            if ui.input(|inp| inp.modifiers.alt) {
+                mesh::push_box_lines(&mut vertices, s.center, s.half, [c[0], c[1], c[2], 0.35]);
+            }
             mesh::push_selection_mesh(&mut vertices, s.center, s.half, c);
         }
     }
@@ -213,6 +237,34 @@ pub fn viewport(
 fn linear_rgb(c: Color32) -> [f32; 3] {
     let l = Rgba::from(c);
     [l.r(), l.g(), l.b()]
+}
+
+/// The on-screen (points, y-down) unit direction a world-space `dir` at
+/// `origin` appears to point — used so a sculpt drag along the surface
+/// normal's visible direction pulls the clay out. Falls back to "up = out"
+/// when the normal points at the camera (no visible direction).
+fn screen_direction(cam: &OrbitCamera, aspect: f32, rect: Rect, origin: Vec3, dir: Vec3) -> Vec2 {
+    let vp = cam.view_proj(aspect);
+    let project = |p: Vec3| -> Vec2 {
+        let clip = vp.transform_point(p);
+        let w = clip[3].max(1e-6);
+        // NDC → screen points (y flipped: screen y grows downward).
+        Vec2::new(
+            clip[0] / w * rect.width() * 0.5,
+            -clip[1] / w * rect.height() * 0.5,
+        )
+    };
+    let tip = Vec3::new(
+        origin.x + dir.x * 0.1,
+        origin.y + dir.y * 0.1,
+        origin.z + dir.z * 0.1,
+    );
+    let d = project(tip) - project(origin);
+    if d.length() < 2.0 {
+        Vec2::new(0.0, -1.0)
+    } else {
+        d.normalized()
+    }
 }
 
 /// The rows above the canvas: a global row (add / clear / loop / level) and,
@@ -288,11 +340,11 @@ fn toolbar(ui: &mut egui::Ui, scene: &mut Scene, ctl: &mut StageControl, sketch:
             }
             duplicate = ui.button("duplicate").clicked();
             delete = ui.button("delete").clicked();
-            ui.weak("size + sound: right panel · ⌥drag = resize");
+            ui.weak("size + sound: right panel · ⌥drag = resize · ⌘drag = sculpt");
         });
     } else {
         ui.weak(
-            "drag = move (⇧ floor) · ⌥drag = resize len+pitch (⇧⌥ = len+depth) · space = orbit",
+            "drag = move (⇧ floor) · ⌥drag = resize (⇧⌥ = depth) · ⌘drag = sculpt · space = orbit",
         );
     }
     if duplicate {
@@ -332,10 +384,23 @@ fn handle_input(
         && let Some(pos) = response.interact_pointer_pos()
     {
         let ray = ray_at(pos);
-        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
+        let (shift, alt, command) =
+            ui.input(|i| (i.modifiers.shift, i.modifiers.alt, i.modifiers.command));
         view.drag = view.scene.pick(&ray).and_then(|index| {
             view.scene.selected = Some(index);
             let s = view.scene.shapes[index];
+            // ⌘ = sculpt the surface (wins over the other modifiers).
+            if command {
+                let hit = ray.hit_box(s.center, s.half)?;
+                let anchor =
+                    mesh::nearest_surface_anchor(s.primitive, s.center, s.half, ray.at(hit));
+                return Some(Drag::Sculpt(DragSculpt {
+                    index,
+                    u: anchor.u,
+                    t: anchor.t,
+                    screen_dir: screen_direction(&cam, aspect, rect, anchor.point, anchor.normal),
+                }));
+            }
             // ⇧ = the floor plane (time × depth); plain = the "wall" (time ×
             // pitch). ⌥ makes the drag resize instead of move. So: ⌥ resizes
             // length + pitch-span; ⇧⌥ resizes length + depth (partials).
@@ -355,21 +420,33 @@ fn handle_input(
                 } else {
                     s.center - grab
                 };
-                DragMove {
+                Drag::Move(DragMove {
                     index,
                     axis,
                     value,
                     offset,
                     center: s.center,
                     resize: alt,
-                }
+                })
             })
         });
     }
 
     if response.dragged() {
         match &view.drag {
-            Some(drag) => {
+            Some(Drag::Sculpt(stroke)) => {
+                // Pull/push the clay: the pointer's motion along the surface
+                // normal's on-screen direction sets the dab's sign + strength.
+                let gain = SCULPT_SENSITIVITY * response.drag_delta().dot(stroke.screen_dir);
+                if gain != 0.0
+                    && let Some(shape) = view.scene.shapes.get_mut(stroke.index)
+                {
+                    shape.sculpt.dab(stroke.u, stroke.t, gain);
+                    shape.refresh_wave(); // the crafted bumps are audible live
+                }
+                ui.output_mut(|o| o.cursor_icon = CursorIcon::Grabbing);
+            }
+            Some(Drag::Move(drag)) => {
                 if let Some(pos) = response.interact_pointer_pos()
                     && let Some(p) = ray_at(pos).hit_axis_plane(drag.axis, drag.value)
                     && let Some(shape) = view.scene.shapes.get_mut(drag.index)

@@ -34,6 +34,15 @@ its own rate — more depth means a busier surface, closing the filter smooths
 it, drive sharpens the ripples into hard edges, and the envelope shapes them
 along the shape's length. The surface you see moving *is* the sound you hear.
 
+**And you can sculpt it.** Hold **⌘ and drag on a shape's surface**: the clay
+follows your pointer — drag outward to pull a bump, back to press a dent.
+The primitive is just the starting lump; the crafted form is yours. And
+because the form is the sound, **the bumps you sculpt become overtones you
+hear**: ridges that repeat, say, three times along the shape's length feed
+the third harmonic. A gnarled, lumpy form sounds richer; press **`smooth`**
+(in the Form group) to relax the surface — and the tone — back toward the
+plain form.
+
 So one shape reads as a sentence: *"play **this note** (height), starting
 **here** and lasting **this long** (position and length), with **this tone**
 (depth)."*
@@ -81,8 +90,8 @@ In the toolbar above the stage:
 - **`clear`** — remove every shape.
 - With a shape selected: **mute** (silence one shape without deleting it — it
   stays faintly drawn), **duplicate**, and **delete**. Its size and sound live
-  in the right panel; the box outline around the selected shape shows the
-  bounds ⌥-drag resizes.
+  in the right panel; hold **⌥** and the box outline appears, showing the
+  bounds ⌥-drag resizes — otherwise you just see the clay.
 
 **Select a shape → the whole right panel edits it.** Click a bar and the entire
 sound panel — **Oscillator, Filter, Envelope, Effects, …** — switches to editing
@@ -101,8 +110,9 @@ With the mouse:
 - **Drag** a shape to move it in the *time × pitch* wall — the everyday
   musical moves; **⇧-drag** moves it on the floor plane instead.
 - **⌥-drag** (Option) to **resize** it — wider = a longer note, taller = a
-  wider pitch span. The toolbar's length/height/depth fields track the drag,
-  and editing them resizes the shape.
+  wider pitch span; **⇧⌥-drag** resizes length + depth (richness).
+- **⌘-drag** (Command) to **sculpt** it — pull and push the surface into a
+  free form; the bumps are audible as overtones.
 - **Drag empty space** to orbit the camera; **scroll** to zoom.
 
 ## 5. How it fits the rest of the app

@@ -3,7 +3,7 @@
 //! GPU side isn't exercised here — only the pure math beneath it.
 
 use cymatik::dsp::config;
-use cymatik::dsp::form::Primitive;
+use cymatik::dsp::form::{Primitive, SculptField};
 use cymatik::dsp::osc::Waveform;
 use cymatik::dsp::stage::{StageSnapshot, bin_freq};
 use cymatik::gui::visuals::render3d::camera::{Mat4, OrbitCamera, Ray, Vec3};
@@ -596,11 +596,24 @@ fn drive_brightens_the_form_partials() {
 
 // --- Displaced primitive shells (Phase F) ---
 
+/// A saturated sculpt field: alternating full-out/full-in cells — the extreme
+/// hand-crafted surface.
+fn saturated_sculpt() -> SculptField {
+    let mut field = SculptField::default();
+    for (i, row) in field.cells.iter_mut().enumerate() {
+        for (j, cell) in row.iter_mut().enumerate() {
+            *cell = if (i + j) % 2 == 0 { 1.0 } else { -1.0 };
+        }
+    }
+    field
+}
+
 /// A worst-case surface motion: amplitudes far past 1 (exercising the ripple
-/// clamp), full drive, no breathing.
+/// clamp), full drive, no breathing, a saturated sculpt.
 fn worst_case_shell(primitive: Primitive, center: Vec3, half: Vec3) -> Vec<mesh::Vertex> {
     let amps = [5.0f32; 12];
     let hull = [1.0f32; 8];
+    let sculpt = saturated_sculpt();
     let mut v = Vec::new();
     mesh::push_primitive_shell(
         &mut v,
@@ -614,6 +627,7 @@ fn worst_case_shell(primitive: Primitive, center: Vec3, half: Vec3) -> Vec<mesh:
             cycle_scale: 1.0,
             breath: 1.0,
             drive: 1.0,
+            sculpt: &sculpt,
         },
         [1.0, 1.0, 1.0, 1.0],
     );
@@ -692,6 +706,7 @@ fn closing_the_filter_smooths_the_shell() {
                     cycle_scale: 1.0,
                     breath: 1.0,
                     drive: 0.0,
+                    sculpt: &SculptField::default(),
                 },
                 [1.0; 4],
             );
@@ -726,7 +741,12 @@ fn add_bar_sets_the_primitive_and_its_wavetable() {
     assert_eq!(shape.primitive, Primitive::Box);
     assert_eq!(
         shape.voice.wavetable,
-        wavetable_from_form(Primitive::Box, shape.roughness, shape.partials())
+        wavetable_from_form(
+            Primitive::Box,
+            shape.roughness,
+            shape.partials(),
+            &shape.sculpt
+        )
     );
 }
 
@@ -747,6 +767,98 @@ fn refresh_wave_restores_the_form_after_a_voice_reset() {
     assert_eq!(shape.voice.waveform, Waveform::Wavetable);
     assert_eq!(
         shape.voice.wavetable,
-        wavetable_from_form(Primitive::Box, 0.8, shape.partials())
+        wavetable_from_form(Primitive::Box, 0.8, shape.partials(), &shape.sculpt)
     );
+}
+
+// --- Sculpt (Phase G) ---
+
+#[test]
+fn dab_is_local_and_wraps_in_t() {
+    use cymatik::dsp::form::{SCULPT_T, SCULPT_U};
+    let mut field = SculptField::default();
+    field.dab(0.5, 0.02, 1.0);
+    // The perimeter wraps: a dab near t = 0 reaches the cell near t = 1.
+    let wrapped = field.cells[SCULPT_U / 2][SCULPT_T - 1];
+    assert!(
+        wrapped > 0.01,
+        "dab did not wrap around the perimeter ({wrapped})"
+    );
+    // …but stays local along the length: cells far in u are untouched.
+    for row in &field.cells[0..3] {
+        for &c in row {
+            assert!(c.abs() < 1e-4, "dab leaked far along the length ({c})");
+        }
+    }
+}
+
+#[test]
+fn sculpt_reshapes_the_wave_and_flows_into_the_snapshot() {
+    let mut scene = Scene::default();
+    scene.add_bar(Primitive::Sphere);
+    let flat_wave = scene.shapes[0].voice.wavetable;
+    {
+        let shape = scene.selected_mut().unwrap();
+        // Two saturated bumps along the length — strong low-harmonic content.
+        for _ in 0..5 {
+            shape.sculpt.dab(0.25, 0.1, 1.0);
+            shape.sculpt.dab(0.75, 0.1, 1.0);
+        }
+        shape.refresh_wave();
+    }
+    let sculpted_wave = scene.shapes[0].voice.wavetable;
+    let diff = flat_wave
+        .iter()
+        .zip(&sculpted_wave)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(diff > 0.05, "sculpting changed nothing (max diff {diff})");
+
+    let mut snap = StageSnapshot::default();
+    scene.write_snapshot(&mut snap);
+    assert_eq!(snap.voices[0].params.wavetable, sculpted_wave);
+}
+
+#[test]
+fn smooth_relaxes_to_flat() {
+    use cymatik::dsp::form::SCULPT_RELAX;
+    let mut field = saturated_sculpt();
+    assert!(!field.is_flat());
+    for _ in 0..12 {
+        field.relax(SCULPT_RELAX);
+    }
+    assert!(field.is_flat(), "repeated smoothing never reached flat");
+}
+
+#[test]
+fn duplicate_carries_the_sculpt() {
+    let mut scene = Scene::default();
+    scene.add_bar(Primitive::Sphere);
+    scene.selected_mut().unwrap().sculpt.dab(0.3, 0.6, 0.8);
+    scene.selected_mut().unwrap().refresh_wave();
+    scene.duplicate_selected();
+    assert_eq!(scene.shapes[1].sculpt, scene.shapes[0].sculpt);
+    assert_eq!(
+        scene.shapes[1].voice.wavetable,
+        scene.shapes[0].voice.wavetable
+    );
+}
+
+#[test]
+fn nearest_surface_anchor_finds_the_grabbed_point() {
+    // A probe far along +Y must anchor to the sphere's top equator point:
+    // u = 0.5 (mid-length), t = 0 (the +Y side), with an outward (+Y) normal.
+    let center = Vec3::new(0.0, 0.0, 0.0);
+    let half = Vec3::new(0.5, 0.3, 0.4);
+    let anchor =
+        mesh::nearest_surface_anchor(Primitive::Sphere, center, half, Vec3::new(0.0, 10.0, 0.0));
+    assert!((anchor.u - 0.5).abs() < 0.05, "u = {}", anchor.u);
+    assert!(anchor.t < 0.05 || anchor.t > 0.95, "t = {}", anchor.t);
+    assert!(
+        anchor.normal.y > 0.9,
+        "normal not outward: {:?}",
+        anchor.normal
+    );
+    // The anchor point sits on the rest surface, inside the box.
+    assert!(anchor.point.y > 0.0 && anchor.point.y <= half.y);
 }
